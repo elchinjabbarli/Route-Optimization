@@ -1,0 +1,2487 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Route Optimization Visualizer</title>
+
+    <!-- Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+
+    <style>
+        :root {
+            /* Palette: Slate & Blue */
+            --primary: #3b82f6;
+            /* Blue 500 */
+            --primary-hover: #2563eb;
+            /* Blue 600 */
+            --surface: #ffffff;
+            --background: #f1f5f9;
+            /* Slate 100 */
+            --border: #cbd5e1;
+            /* Slate 300 */
+            --text-main: #1e293b;
+            /* Slate 800 */
+            --text-muted: #64748b;
+            /* Slate 500 */
+            --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+            --shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+            --radius: 0.5rem;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Inter', sans-serif;
+            background-color: var(--background);
+            color: var(--text-main);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            /* Prevent full page scroll */
+        }
+
+        /* --- Header / Controls --- */
+        #controls {
+            padding: 1rem 1.5rem;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            display: flex;
+            gap: 1.5rem;
+            align-items: center;
+            box-shadow: var(--shadow-sm);
+            z-index: 1010;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+        }
+
+        .control-group label {
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+        }
+
+        /* Inputs & Selects */
+        select,
+        input[type="file"],
+        input[type="text"] {
+            padding: 0.5rem;
+            border-radius: var(--radius);
+            border: 1px solid var(--border);
+            background-color: #f8fafc;
+            color: var(--text-main);
+            font-family: inherit;
+            font-size: 0.875rem;
+            transition: all 0.2s;
+        }
+
+        select:focus,
+        input:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+        }
+
+        /* Buttons */
+        button {
+            font-family: inherit;
+            font-weight: 500;
+            font-size: 0.875rem;
+            padding: 0.5rem 1rem;
+            border-radius: var(--radius);
+            border: 1px solid transparent;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        button:active {
+            transform: translateY(1px);
+        }
+
+        /* Primary Action Button style (can be applied via JS or matching current inline styles) */
+        /* Note: Most buttons have inline styles currently. We'll override some defaults here for improved feel. */
+
+        /* Optimization App Panel */
+        #controls>div:first-child {
+            background: #eff6ff !important;
+            /* Blue 50 */
+            border: 1px solid #bfdbfe !important;
+            /* Blue 200 */
+            box-shadow: none !important;
+        }
+
+        #controls h4 {
+            color: #1e40af !important;
+            /* Blue 800 */
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+
+        /* Global Stats Banner */
+        #globalStatsBanner {
+            background: #fff !important;
+            border: 1px solid var(--border) !important;
+            box-shadow: var(--shadow) !important;
+            padding: 0.75rem !important;
+            border-radius: var(--radius) !important;
+        }
+
+        /* --- Map Area --- */
+        #map-container {
+            flex: 1;
+            display: flex;
+            position: relative;
+            background: #e2e8f0;
+            /* Map background */
+            margin: 0;
+            /* Optional: Add simple padding around map? No, users like full width usually. */
+        }
+
+        .map-pane {
+            flex: 1;
+            height: 100%;
+            position: relative;
+            border-left: 1px solid #fff;
+            /* Crisp divider */
+        }
+
+        .map-pane:first-child {
+            border-left: none;
+        }
+
+        .map-label {
+            position: absolute;
+            top: 1rem;
+            left: 3.5rem;
+            /* clearing zoom controls */
+            z-index: 1000;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(4px);
+            padding: 0.5rem 0.75rem;
+            border-radius: var(--radius);
+            font-weight: 600;
+            font-size: 0.85rem;
+            color: var(--text-main);
+            box-shadow: var(--shadow);
+            pointer-events: none;
+            border: 1px solid var(--border);
+        }
+
+        /* Legend */
+        .legend {
+            background: rgba(255, 255, 255, 0.95);
+            padding: 1rem;
+            border-radius: var(--radius);
+            box-shadow: var(--shadow-lg);
+            position: absolute;
+            bottom: 2rem;
+            right: 2rem;
+            z-index: 1000;
+            font-size: 0.75rem;
+            border: 1px solid var(--border);
+            min-width: 140px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 0.4rem;
+            font-weight: 500;
+            color: var(--text-main);
+        }
+
+        .color-box {
+            width: 0.75rem;
+            height: 0.75rem;
+            border-radius: 2px;
+            box-shadow: 0 0 1px rgba(0, 0, 0, 0.2);
+        }
+
+        /* --- Modal Overhaul --- */
+        #routeSelectionModal {
+            backdrop-filter: blur(5px);
+            background: rgba(15, 23, 42, 0.4) !important;
+            /* Dark Slate Overlay */
+        }
+
+        #routeSelectionModal>div {
+            background: var(--surface) !important;
+            border-radius: 0.75rem !important;
+            box-shadow: var(--shadow-lg) !important;
+            border: 1px solid var(--border);
+            padding: 1.5rem !important;
+        }
+
+        #routeSelectionModal h3 {
+            font-weight: 700;
+            color: var(--text-main) !important;
+            font-size: 1.25rem;
+            margin-bottom: 1rem;
+            border-bottom: 2px solid #f1f5f9;
+            padding-bottom: 1rem;
+        }
+
+        /* Table Styles inside Modal */
+        #routeSelectionModal table {
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            overflow: hidden;
+        }
+
+        #routeSelectionModal thead tr {
+            background: #f8fafc !important;
+            border-bottom: 1px solid var(--border) !important;
+        }
+
+        #routeSelectionModal th {
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 0.7rem;
+            letter-spacing: 0.05em;
+            padding: 0.75rem 0.5rem !important;
+        }
+
+        #routeSelectionModal td {
+            border-bottom: 1px solid #f1f5f9;
+            padding: 0.5rem !important;
+            color: var(--text-main);
+        }
+
+        #routeSelectionModal tr:hover td {
+            background-color: #f8fafc;
+        }
+
+        /* --- Dashboard Panel --- */
+        #dashboard {
+            background: var(--surface) !important;
+            border-top: 1px solid var(--border) !important;
+            box-shadow: 0 -4px 6px -1px rgba(0, 0, 0, 0.05);
+            z-index: 1005;
+        }
+
+        /* Filters */
+        .filter-btn {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            padding: 0.35rem 0.75rem;
+            cursor: pointer;
+            border-radius: var(--radius);
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--text-main);
+            transition: all 0.2s;
+        }
+
+        .filter-btn:hover {
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+
+        .filter-btn.active {
+            background: var(--primary);
+            color: white;
+            border-color: var(--primary);
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+        }
+
+        .filter-header {
+            cursor: pointer;
+            user-select: none;
+            transition: background 0.15s;
+        }
+
+        .filter-header:hover {
+            background-color: #f1f5f9 !important;
+        }
+
+        .filter-header.active {
+            background-color: var(--primary) !important;
+            color: white !important;
+        }
+
+        /* Scrollbars */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+
+        /* Map Popup Customization */
+        .leaflet-popup-content-wrapper {
+            border-radius: var(--radius);
+            box-shadow: var(--shadow);
+            padding: 0;
+            overflow: hidden;
+        }
+
+        .leaflet-popup-content {
+            margin: 0.75rem;
+            font-family: 'Inter', sans-serif;
+            font-size: 0.8rem;
+        }
+
+        .custom-depot-icon {
+            filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.3));
+            transition: transform 0.2s;
+        }
+
+        .custom-depot-icon:hover {
+            transform: scale(1.1);
+            z-index: 1000 !important;
+        }
+
+        .custom-div-icon {
+            background: transparent;
+            border: none;
+        }
+
+        .marker-pin {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            border: 2px solid #fff;
+            color: transparent;
+            display: block;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+        }
+
+        .primary-btn {
+            background-color: var(--primary);
+            color: white;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+        }
+
+        .primary-btn:hover {
+            background-color: var(--primary-hover);
+        }
+
+        .secondary-btn {
+            background-color: #fff;
+            border: 1px solid var(--border);
+            color: var(--text-main);
+        }
+
+        .secondary-btn:hover {
+            background-color: #f8fafc;
+            border-color: #cbd5e1;
+        }
+
+        .danger-btn {
+            background-color: #ef4444;
+            color: white;
+        }
+
+        .danger-btn:hover {
+            background-color: #dc2626;
+        }
+    </style>
+</head>
+
+<!-- Territory Selection Modal -->
+<div id="routeSelectionModal"
+    style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; z-index:9999; justify-content:center; align-items:center;">
+    <div style="width:95%; max-width:1400px; height:85%; display:flex; flex-direction:column;">
+        <h3 style="margin-top:0; color:#333;">Select Routes to Optimize</h3>
+
+        <div
+            style="margin-bottom: 15px; display: flex; gap: 20px; align-items: center; border-bottom: 1px solid #eee; padding-bottom: 10px;">
+            <label style="font-weight:bold;">Category:</label>
+            <label><input type="radio" name="catProp" value="Bev" onclick="updateCategory('Bev')"> Beverage</label>
+            <label><input type="radio" name="catProp" value="Snx" checked onclick="updateCategory('Snx')">
+                Snacks</label>
+        </div>
+
+        <div style="margin-bottom:10px; display:flex; flex-direction:column; gap:5px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                    <button onclick="toggleAllRoutes(true)" class="secondary-btn">Select All Routes</button>
+                    <button onclick="toggleAllRoutes(false)" class="secondary-btn">Deselect All</button>
+                </div>
+            </div>
+
+            <!-- Depot Filter / Global Header -->
+            <div id="depotFilterContainer"
+                style="display:none; flex-wrap:wrap; gap:10px; padding:5px; background:#eef; border:1px solid #dde; border-radius:4px;">
+                <span style="font-size:12px; font-weight:bold; width:100%;">Active Depots:</span>
+                <!-- Checkboxes injected here -->
+            </div>
+        </div>
+
+        <div
+            style="flex:1; overflow-y:auto; border:1px solid #eee; padding:5px; margin-bottom:15px; background:#f9f9f9;">
+            <table style="width:100%; border-collapse: collapse; font-size:12px;">
+                <thead>
+                    <tr style="background:#f8f9fa; border-bottom:2px solid #ddd; text-align:left;">
+                        <th style="padding:5px;">Check</th>
+                        <!-- Dynamic Depot Header -->
+                        <th style="padding:5px;" id="colDepotHead">Depot Name</th>
+                        <th style="padding:5px;">Route / Territory</th>
+                        <th style="padding:5px;">
+                            Route Type
+                            <select style="font-weight:normal; font-size:10px; margin-left:5px;"
+                                onchange="bulkSetType(this.value); this.value='';">
+                                <option value="">Set All...</option>
+                                <option value="Pre-Sale">Pre-Sale</option>
+                                <option value="Hot Sale">Hot Sale</option>
+                                <option value="Pre-Pick">Pre-Pick</option>
+                            </select>
+                        </th>
+                        <th style="padding:5px;">Week Pattern</th>
+                        <th style="padding:5px;">
+                            Strategy
+                            <select style="font-weight:normal; font-size:10px; margin-left:5px;"
+                                onchange="bulkSetStrategy(this.value); this.value='';">
+                                <option value="">Set All...</option>
+                                <option value="Standard">Standard</option>
+                                <option value="Week Only">Week Only</option>
+                                <option value="Partial">Partial</option>
+                            </select>
+                        </th>
+                        <th style="padding:5px;">
+                            Pres. %
+                            <select style="font-weight:normal; font-size:10px; margin-left:5px;"
+                                onchange="bulkSetPresRate(this.value); this.value='';">
+                                <option value="">Set All...</option>
+                                <option value="0.98">98%</option>
+                                <option value="0.95">95%</option>
+                                <option value="0.90">90%</option>
+                                <option value="0.85">85%</option>
+                            </select>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody id="routeList">
+                    <!-- Rows injected here -->
+                </tbody>
+            </table>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:10px;">
+            <button onclick="closeRouteModal()" class="secondary-btn">Cancel</button>
+            <button onclick="executeOptimizationWithSelection()" class="primary-btn">Start Optimization</button>
+        </div>
+    </div>
+</div>
+
+<body>
+
+    <div id="controls">
+        <!-- App Mode Panel -->
+        <div style="margin-right: 20px;">
+            <h4 style="margin:0 0 5px 0; color:#1565c0;">Optimization App</h4>
+            <div style="display:flex; gap:10px; align-items:center;">
+                <input type="file" id="appUpload" accept=".xls,.xlsx" />
+                <button onclick="runOptimization()" class="primary-btn">Optimize Route</button>
+                <a id="downloadLink" style="display:none; margin-left:10px; color:#1565c0; font-weight:bold;">Download
+                    Optimized</a>
+                <span id="statusMsg" style="margin-left:10px; font-size:12px; color:#666;"></span>
+            </div>
+            <div id="versionSelection" style="margin-top:10px; display:none;">
+                <!-- Buttons will be injected here -->
+            </div>
+        </div>
+
+        <div class="control-group" style="display:none;">
+            <label>Original File (Before)</label>
+            <input type="file" id="fileBefore" accept=".xls,.xlsx" />
+        </div>
+        <div class="control-group">
+            <label style="display:none;">Optimized File (After)</label>
+            <input type="file" id="fileAfter" accept=".xls,.xlsx" style="display:none;" />
+            <div id="globalStatsBanner"
+                style="display:none; padding: 10px; border-radius: 5px; background: #f8f9fa; border: 1px solid #dee2e6; font-size: 13px; line-height: 1.6; min-width: 200px; margin-right: 15px;">
+                <div
+                    style="font-weight: bold; margin-bottom: 5px; border-bottom: 1px solid #ccc; padding-bottom: 3px; color: #333;">
+                    Route Performance</div>
+                <div style="display:flex; justify-content:space-between;"><span>Original KM:</span> <span
+                        id="statOriginal" style="font-weight:600;">-</span></div>
+                <div style="display:flex; justify-content:space-between; color:#1976d2;"><span id="labelV7">V7
+                        (Angular):</span>
+                    <span id="statV7" style="font-weight:600;">-</span>
+                </div>
+                <div style="display:flex; justify-content:space-between; color:#e65100;"><span id="labelV8">V8
+                        (Star/Blob):</span>
+                    <span id="statV8" style="font-weight:600;">-</span>
+                </div>
+                <!-- V9 -->
+                <div style="margin-top:5px; font-size:12px; color:#6a1b9a;"><span id="labelV9">V9 (Smart Swap):</span>
+                    <span id="statV9" style="float:right; font-weight:bold;">0 km</span>
+                </div>
+            </div>
+            <button onclick="loadOptimizedFromApp()" id="autoLoadBtn" style="display:none;"></button>
+        </div>
+        <div class="control-group">
+            <label>Territory:</label>
+            <select id="territorySelect" disabled>
+                <option>Loading...</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label>Frekans Filtre:</label>
+            <div style="display:flex; gap:5px;">
+                <button class="filter-btn" onclick="toggleFreqFilter(1)">1</button>
+                <button class="filter-btn" onclick="toggleFreqFilter(2)">2</button>
+                <button class="filter-btn" onclick="toggleFreqFilter(3)">3</button>
+                <button class="filter-btn" onclick="toggleFreqFilter(4)">4</button>
+                <button class="filter-btn" onclick="toggleFreqFilter(8)">8</button>
+                <button class="filter-btn" onclick="toggleFreqFilter(12)">12</button>
+                <button class="filter-btn" onclick="toggleFreqFilter(16)">16</button>
+                <button class="filter-btn" style="background:#ddd;" onclick="clearFreqFilter()">X</button>
+            </div>
+        </div>
+    </div>
+    <div style="margin-left: auto; font-size: 14px; color: #666;">
+        <b>M</b>: Mon, <b>T</b>: Tue, <b>W</b>: Wed, <b>R</b>: Thu, <b>F</b>: Fri, <b>U</b>: Sat/Sun
+    </div>
+    </div>
+
+    <div id="map-container">
+        <div class="map-pane" id="mapBefore">
+            <div class="map-label">Original Route</div>
+        </div>
+        <div class="map-pane" id="mapAfter">
+            <div class="map-label">Optimized Route</div>
+        </div>
+
+        <div class="legend">
+            <div class="legend-item">
+                <div class="color-box" style="background:#4169E1;"></div> M (Pazartesi)
+            </div>
+            <div class="legend-item">
+                <div class="color-box" style="background:#4CAF50;"></div> T (Salı)
+            </div>
+            <div class="legend-item">
+                <div class="color-box" style="background:#E91E63;"></div> W (Çarşamba)
+            </div>
+            <div class="legend-item">
+                <div class="color-box" style="background:#F44336;"></div> R (Perşembe)
+            </div>
+            <div class="legend-item">
+                <div class="color-box" style="background:#FF9800;"></div> F (Cuma)
+            </div>
+            <div class="legend-item">
+                <div class="color-box" style="background:#795548;"></div> U (Cmt/Paz)
+            </div>
+            <div class="legend-item">
+                <div class="color-box" style="background:#999999;"></div> Other/Null
+            </div>
+        </div>
+    </div>
+
+    <!-- Dashboard Panel -->
+    <div id="dashboard" style="background: white; border-top: 1px solid #ddd; height: 350px; display: flex;">
+        <!-- Original Stats -->
+        <div style="flex: 1; overflow: auto; padding: 10px; border-right: 1px solid #ddd;">
+            <h3
+                style="margin-top:0; font-size: 16px; border-bottom: 2px solid #002855; color: #002855; padding-bottom: 5px;">
+                Original Route Summary</h3>
+            <table id="statsTableBefore"
+                style="width: 100%; border-collapse: collapse; font-size: 10px; text-align: center;">
+                <thead class="stats-header"></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+
+        <!-- Optimized Stats -->
+        <div style="flex: 1; overflow: auto; padding: 10px;">
+            <h3
+                style="margin-top:0; font-size: 16px; border-bottom: 2px solid #d9534f; color: #d9534f; padding-bottom: 5px;">
+                Optimized Route Summary</h3>
+            <table id="statsTableAfter"
+                style="width: 100%; border-collapse: collapse; font-size: 10px; text-align: center;">
+                <thead class="stats-header"></thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+
+    <script>
+        // Init Maps
+        const mapBefore = L.map('mapBefore').setView([41.0082, 28.9784], 10);
+        const mapAfter = L.map('mapAfter').setView([41.0082, 28.9784], 10);
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        }).addTo(mapBefore);
+
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        }).addTo(mapAfter);
+
+        // Sync Maps
+        mapBefore.on('moveend', () => {
+            mapAfter.setView(mapBefore.getCenter(), mapBefore.getZoom(), { animate: false });
+        });
+        mapAfter.on('moveend', () => {
+            mapBefore.setView(mapAfter.getCenter(), mapAfter.getZoom(), { animate: false });
+        });
+
+        // State
+        // Global State
+        let dataBefore = [];
+        let dataAfter = [];
+        let globalDataV7 = [];
+        let globalDataV8 = [];
+        let activeTerritories = null;
+        let territories = new Set();
+        let globalTerritoryConfig = {}; // Stores strategy per territory
+        let markersBefore = L.layerGroup().addTo(mapBefore);
+        let markersAfter = L.layerGroup().addTo(mapAfter);
+        let depotLayerBefore = L.layerGroup().addTo(mapBefore);
+        let depotLayerAfter = L.layerGroup().addTo(mapAfter);
+        let DEPOT_COORDS = [41.0007214468111, 29.1674596443933]; // Fallback
+
+        // Dynamic Depots
+        // Dynamic Depots
+        let availableDepots = [];
+        let depotsLoadedPromise = null;
+
+        function ensureDepotsLoaded() {
+            if (availableDepots.length > 0) return Promise.resolve(availableDepots);
+            if (depotsLoadedPromise) return depotsLoadedPromise;
+
+            depotsLoadedPromise = fetch('/get_depots')
+                .then(r => r.json())
+                .then(data => {
+                    availableDepots = data;
+                    console.log("Loaded Depots (Resolved):", availableDepots.length);
+                    return availableDepots;
+                })
+                .catch(e => {
+                    console.error("Failed to load depots", e);
+                    // Retry once? No, just return empty.
+                    return [];
+                });
+            return depotsLoadedPromise;
+        }
+
+        // Colors
+        const dayColors = {
+            'M': '#4169E1', '1-PAZARTESI': '#4169E1',
+            'T': '#4CAF50', '1-SALI': '#4CAF50',
+            'W': '#E91E63', '1-ÇARŞAMBA': '#E91E63',
+            'R': '#F44336', '1-PERŞEMBE': '#F44336',
+            'F': '#FF9800', '1-CUMA': '#FF9800',
+            'U': '#795548', '1-CUMARTESI': '#795548', '1-PAZAR': '#795548',
+            'S': '#795548'
+        };
+
+        function getColor(d) {
+            if (!d) return '#999999';
+            d = d.toString().toUpperCase().trim();
+            // Handle number-Day format if needed, but our data is M,T,W..
+            return dayColors[d] || '#999999';
+        }
+
+        // File Handling
+        document.getElementById('fileBefore').addEventListener('change', (e) => handleFile(e, 'before'));
+        document.getElementById('fileAfter').addEventListener('change', (e) => handleFile(e, 'after'));
+
+        function handleFile(e, type) {
+            const file = e.target.files[0];
+            processFile(file, type);
+        }
+
+        function processFile(file, type) {
+            const reader = new FileReader();
+            reader.onload = (evt) => {
+                const bstr = evt.target.result;
+                const wb = XLSX.read(bstr, { type: 'binary' });
+                const wsname = wb.SheetNames[0];
+                const ws = wb.Sheets[wsname];
+                const json = XLSX.utils.sheet_to_json(ws);
+
+                if (type === 'before') {
+                    dataBefore = json;
+                    // Calc Original Stats
+                    const totalDist = calculateTotalDistance(json);
+                    const banner = document.getElementById('globalStatsBanner');
+                    const spanOrig = document.getElementById('statOriginal');
+                    banner.style.display = 'block';
+                    spanOrig.innerText = totalDist.toFixed(1) + " km";
+                }
+                else dataAfter = json;
+
+                updateTerritories(json);
+                console.log(`Loaded ${type}: ${json.length} rows`);
+            };
+            reader.readAsBinaryString(file);
+        }
+
+        // App Logic
+        let lastOptimizedBlob = null;
+        let blobV7 = null;
+        let blobV8 = null;
+
+        // Filters
+        let activeDayFilters = new Set();
+        let activeWeekFilters = new Set();
+        let activeFreqFilters = new Set();
+
+        function toggleFreqFilter(f) {
+            f = parseInt(f);
+            if (activeFreqFilters.has(f)) activeFreqFilters.delete(f);
+            else activeFreqFilters.add(f);
+            updateFilterUI();
+            drawMap(document.getElementById('territorySelect').value);
+        }
+
+        function clearFreqFilter() {
+            activeFreqFilters.clear();
+            updateFilterUI();
+            drawMap(document.getElementById('territorySelect').value);
+        }
+
+        function toggleDayFilter(dayCode) {
+            // M, T, W...
+            if (activeDayFilters.has(dayCode)) activeDayFilters.delete(dayCode);
+            else activeDayFilters.add(dayCode);
+
+            // Re-render table to show active state
+            updateDashboard(document.getElementById('territorySelect').value);
+            // Update Map
+            drawMap(document.getElementById('territorySelect').value);
+        }
+
+        function toggleWeekFilter(w) {
+            // 1, 2, 3, 4
+            w = parseInt(w);
+            if (activeWeekFilters.has(w)) activeWeekFilters.delete(w);
+            else activeWeekFilters.add(w);
+
+            updateDashboard(document.getElementById('territorySelect').value);
+            drawMap(document.getElementById('territorySelect').value);
+        }
+
+        function updateFilterUI() {
+            // Update Freq Buttons
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                const val = parseInt(btn.innerText);
+                if (!isNaN(val)) {
+                    if (activeFreqFilters.has(val)) btn.classList.add('active');
+                    else btn.classList.remove('active');
+                }
+            });
+        }
+
+
+
+        // Updated Calc: PROJECTS MONTHLY KM (4 Weeks)
+        // Updated Calc: Standard Sum of provided rows (One Pass)
+        // This calculates the total distance of the provided list. 
+        // For distinct rows in Input (Master List), this acts as a "Total Workload" calculation.
+        // This matches the user's "Monthly" expectation of ~20k (vs `calculateTotalDistance` with loop which was ~65k).
+        // Updated Calc: PROJECTS MONTHLY KM (4 Weeks Simulation + Fleet Sum)
+        // Correctly handles Frequency 1 (1x), Freq 2 (2x), Freq 4 (4x), etc.
+        // AND Correctly sums Multiple Territories (Fleet Distance) instead of One Giant Route.
+        // Updated Calc: PROJECTS MONTHLY KM (4 Weeks)
+        // Updated Calc: Dynamic Depot Support
+        // strategy: 'row_data' (for Original, uses row's own depot ID) or 'ui_selection' (for Optimized, uses selected depot from UI)
+        function calculateTotalDistance(json, strategy = 'row_data') {
+            // 0. Group by Territory
+            const territoryGroups = {};
+            json.forEach(r => {
+                const tid = r['TERRITORY ID'] ? String(r['TERRITORY ID']) : "UNKNOWN";
+                if (!territoryGroups[tid]) territoryGroups[tid] = [];
+                territoryGroups[tid].push(r);
+            });
+
+            // Prepare UI Map if needed
+            let uiDepotMap = {};
+            if (strategy === 'ui_selection') {
+                document.querySelectorAll('#routeList tr').forEach(tr => {
+                    const cb = tr.querySelector('.route-checkbox');
+                    const sel = tr.querySelector('.depot-row-select');
+                    if (cb && sel) {
+                        uiDepotMap[cb.value] = sel.value;
+                    }
+                });
+            }
+
+            let grandTotal = 0;
+            const days = ['M', 'T', 'W', 'R', 'F', 'U'];
+
+            Object.keys(territoryGroups).forEach(tid => {
+                const groupJson = territoryGroups[tid];
+                let territoryTotal = 0;
+
+                // Determine Depot for this Territory
+                let depotLat = DEPOT_COORDS[0];
+                let depotLon = DEPOT_COORDS[1];
+
+                // Logic to find Depot Logic
+                let targetDepotId = null;
+
+                if (strategy === 'ui_selection' && uiDepotMap[tid]) {
+                    targetDepotId = uiDepotMap[tid];
+                } else if (groupJson.length > 0) {
+                    // Try to get from row
+                    if (groupJson[0]['DEPOT ID']) targetDepotId = groupJson[0]['DEPOT ID'];
+                    // Fallback to Depot Name if needed?
+                }
+
+                if (targetDepotId && availableDepots) {
+                    const d = availableDepots.find(x => String(x.id) === String(targetDepotId));
+                    if (d) {
+                        depotLat = d.lat;
+                        depotLon = d.lon;
+                    }
+                }
+
+                // Loop 4 Weeks
+                for (let w = 1; w <= 4; w++) {
+                    const dayPoints = {};
+                    days.forEach(d => dayPoints[d] = []);
+
+                    groupJson.forEach(row => {
+                        // 1. Check Week Validity
+                        const weekVal = row['WEEK'] ? row['WEEK'].toString() : "1234";
+                        const freq = parseInt(row['FREKANS'] || row['Freq'] || 0);
+
+                        let isActiveInWeek = false;
+
+                        if (weekVal.includes(w.toString())) {
+                            isActiveInWeek = true;
+                        }
+                        else if (weekVal === "1234") {
+                            if (freq >= 4) isActiveInWeek = true;
+                            else if (freq === 2 && (w === 1 || w === 3)) isActiveInWeek = true;
+                            else if (freq === 1 && w === 1) isActiveInWeek = true;
+                        }
+
+                        if (!isActiveInWeek) return;
+
+                        // 2. Add to Daily Lists
+                        const dayStr = row['DAY'] ? row['DAY'].toString().toUpperCase() : "";
+                        const addToDay = (d) => {
+                            if (days.includes(d)) dayPoints[d].push(row);
+                        };
+
+                        if (dayStr.length <= 4 && /^[MTWRFUS]+$/.test(dayStr)) {
+                            for (const char of dayStr) addToDay(char);
+                        } else {
+                            if (days.includes(dayStr)) addToDay(dayStr);
+                            else if (dayStr.includes('PAZARTESI') || dayStr.includes('MONDAY')) addToDay('M');
+                            else if (dayStr.includes('SALI') || dayStr.includes('TUESDAY')) addToDay('T');
+                            else if (dayStr.includes('ÇARŞAMBA') || dayStr.includes('WEDNESDAY')) addToDay('W');
+                            else if (dayStr.includes('PERŞEMBE') || dayStr.includes('THURSDAY')) addToDay('R');
+                            else if (dayStr.includes('CUMA') || dayStr.includes('FRIDAY')) addToDay('F');
+                            else if (dayStr.includes('CUMARTESI') || dayStr.includes('SATURDAY')) addToDay('U');
+                        }
+                    });
+
+                    // 3. Calc Max Route for This Week (Per Day)
+                    days.forEach(d => {
+                        const points = dayPoints[d];
+                        if (points.length === 0) return;
+
+                        points.sort((a, b) => (a['ORDER'] || 0) - (b['ORDER'] || 0));
+
+                        let prevLat = depotLat;
+                        let prevLon = depotLon;
+                        let dailyDist = 0;
+
+                        points.forEach(p => {
+                            const latRaw = p['LATITUDE'] || p['Lat'] || p['KP_LATITUDE'];
+                            const lonRaw = p['LONGITUDE'] || p['Lon'] || p['KP_LONGITUDE'];
+
+                            const lat = parseFloat(latRaw?.toString().replace(',', '.') || 0);
+                            const lon = parseFloat(lonRaw?.toString().replace(',', '.') || 0);
+                            if (lat && lon) {
+                                dailyDist += haversine(prevLat, prevLon, lat, lon);
+                                prevLat = lat; prevLon = lon;
+                            }
+                        });
+                        dailyDist += haversine(prevLat, prevLon, depotLat, depotLon);
+                        territoryTotal += dailyDist;
+                    });
+                }
+                grandTotal += territoryTotal;
+            });
+            return grandTotal;
+        }
+
+        // Modal Logic
+        let currentCategory = 'Snx';
+
+        async function showRouteSelectionModal_Deprecated() {
+            const fileInput = document.getElementById('appUpload');
+            if (!fileInput.files[0]) {
+                alert("Please select a file first.");
+                return;
+            }
+
+            // Await Data Load
+            await ensureDepotsLoaded();
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const data = new Uint8Array(e.target.result);
+                const wb = XLSX.read(data, { type: 'array' });
+                const ws = wb.Sheets[wb.SheetNames[0]];
+                const json = XLSX.utils.sheet_to_json(ws);
+
+                // 1. Analyze Depots form File
+                const fileDepotIDs = new Set();
+                const territoryDepotMap = {};
+                const customDepotNames = {}; // Store names from file
+
+                json.forEach(row => {
+                    const tid = row['TERRITORY ID'];
+                    const did = row['DEPOT ID'];
+                    // Try to finding Name
+                    const dName = row['DEPOT NAME'] || row['Depot Name'] || row['Depot_Name'];
+
+                    if (tid) {
+                        if (did) {
+                            const didStr = String(did).trim();
+                            fileDepotIDs.add(didStr);
+                            territoryDepotMap[tid] = didStr;
+
+                            if (dName && !customDepotNames[didStr]) {
+                                customDepotNames[didStr] = String(dName).trim();
+                            }
+                        }
+                    }
+                });
+
+                // 2. Build Filter / Global List
+                // Union of Available + File Depots
+                const allDepotIDs = new Set(availableDepots.map(d => String(d.id)));
+                fileDepotIDs.forEach(did => allDepotIDs.add(did));
+
+                const filterContainer = document.getElementById('depotFilterContainer');
+                // Added max-height and overflow to prevent UI clutter
+                filterContainer.style.maxHeight = "150px";
+                filterContainer.style.overflowY = "auto";
+                filterContainer.innerHTML = '<span style="font-size:12px; font-weight:bold; width:100%; position:sticky; top:0; background:#eef; z-index:1;">Active Depots:</span>';
+
+                if (allDepotIDs.size === 0) {
+                    filterContainer.style.display = 'none';
+                } else {
+                    filterContainer.style.display = 'flex';
+
+                    // Sort: Put File Depots first, then Alphabetical
+                    const depotList = [];
+                    allDepotIDs.forEach(did => {
+                        const dbDepot = availableDepots.find(d => String(d.id) === did);
+                        const name = dbDepot ? dbDepot.name : (customDepotNames[did] || `Depot ${did}`);
+                        const isFileDepot = fileDepotIDs.has(did);
+                        depotList.push({ id: did, name: name, inFile: isFileDepot });
+                    });
+
+                    depotList.sort((a, b) => {
+                        if (a.inFile && !b.inFile) return -1;
+                        if (!a.inFile && b.inFile) return 1;
+                        return a.name.localeCompare(b.name);
+                    });
+
+                    depotList.forEach(d => {
+                        const lbl = document.createElement('label');
+                        lbl.style.fontSize = "11px";
+                        lbl.style.cursor = "pointer";
+                        lbl.style.display = "flex";
+                        lbl.style.alignItems = "center";
+                        lbl.style.marginRight = "10px";
+
+                        // Highlight
+                        if (d.inFile) {
+                            lbl.style.fontWeight = "bold";
+                            lbl.style.color = "#0056b3";
+                        }
+
+                        // Check by default if in file, OR if it's the only one
+                        const isChecked = d.inFile || depotList.length === 1;
+
+                        lbl.innerHTML = `<input type="checkbox" class="depot-filter-cb" value="${d.id}" ${isChecked ? 'checked' : ''} onchange="toggleDepotFilter('${d.id}', this.checked)"> ${d.name}`;
+                        filterContainer.appendChild(lbl);
+                    });
+                }
+
+                // Show Depot Column Always
+                document.getElementById('colDepotHead').style.display = 'table-cell';
+
+                const uniqueTerritories = new Set();
+                json.forEach(row => { if (row['TERRITORY ID']) uniqueTerritories.add(row['TERRITORY ID']); });
+
+                const listTbody = document.getElementById('routeList');
+                listTbody.innerHTML = '';
+
+                // Generate Options HTML once
+                const allDepotsForDropdown = [...availableDepots];
+                // Check if file depots are missing from DB list
+                fileDepotIDs.forEach(did => {
+                    if (!allDepotsForDropdown.find(d => String(d.id) === did)) {
+                        allDepotsForDropdown.push({
+                            id: did,
+                            name: customDepotNames[did] || `Depot ${did} (File)`
+                        });
+                    }
+                });
+
+                const depotOptionsHTML = allDepotsForDropdown.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+
+                Array.from(uniqueTerritories).sort().forEach(tid => {
+                    const tr = document.createElement('tr');
+                    tr.style.borderBottom = '1px solid #eee';
+
+                    const fileDid = territoryDepotMap[tid];
+                    let initialDepotId = fileDid ? String(fileDid) : (availableDepots[0]?.id || "");
+
+                    tr.setAttribute('data-depot-id', initialDepotId);
+
+                    // Check visibility logic
+                    const filterCb = document.querySelector(`.depot-filter-cb[value="${initialDepotId}"]`);
+                    // If no filter created (e.g. no depots found), show.
+                    const isVisible = filterCb ? filterCb.checked : true;
+                    tr.style.display = isVisible ? 'table-row' : 'none';
+
+                    tr.innerHTML = `
+                        <td style="padding:5px; text-align:center;">
+                            <input type="checkbox" class="route-checkbox" value="${tid}" checked>
+                        </td>
+                        <td style="padding:5px;">
+                             <select class="depot-row-select" style="width:100%; font-size:11px;" onchange="updateRowDepotAttr(this)">
+                                ${depotOptionsHTML}
+                             </select>
+                        </td>
+                        <td style="padding:5px;">${tid}</td>
+                        <td style="padding:5px;">
+                            <select class="route-type-select" style="width:100%; padding:2px;" onchange="onTypeChange(this)">
+                                <option value="Pre-Sale">Pre-Sale (Soğuk Satış)</option>
+                                <option value="Hot Sale">Hot Sale (Sıcak Satış)</option>
+                                <option value="Pre-Pick">Pre-Pick (Sipariş)</option>
+                            </select>
+                        </td>
+                        <td style="padding:5px;">
+                            <select class="week-pattern-select" style="width:100%; padding:2px;" disabled>
+                                <option value="All">Standard (M-Sat)</option>
+                                <option value="MWF">Mon Start (M, W, F)</option>
+                                <option value="TRS">Tue Start (T, R, U)</option>
+                            </select>
+                        </td>
+                        <td style="padding:5px;">
+                            <select class="strategy-select" style="width:100%; padding:2px;" onchange="onStrategyChange(this)">
+                                <option value="Standard">Standard</option>
+                                <option value="Week Only">Week Only</option>
+                                <option value="Partial">Partial</option>
+                            </select>
+                        </td>
+                        <td style="padding:5px;">
+                            <select class="pres-rate-select" style="width:100%; padding:2px;" disabled>
+                                <option value="0.98">98%</option>
+                                <option value="0.95" selected>95%</option>
+                                <option value="0.90">90%</option>
+                                <option value="0.85">85%</option>
+                            </select>
+                        </td>
+                    `;
+
+                    const dSel = tr.querySelector('.depot-row-select');
+                    if (dSel) dSel.value = initialDepotId;
+
+                    listTbody.appendChild(tr);
+                });
+
+                document.getElementById('routeSelectionModal').style.display = 'flex';
+                // Init state
+                updateCategory('Snx');
+                document.querySelector('input[name="catProp"][value="Snx"]').checked = true;
+            };
+            reader.readAsArrayBuffer(fileInput.files[0]);
+        }
+
+        function toggleDepotFilter(did, checked) {
+            const rows = document.querySelectorAll(`tr[data-depot-id="${did}"]`);
+            rows.forEach(tr => {
+                tr.style.display = checked ? 'table-row' : 'none';
+                // Toggle selection to sync with visibility
+                const cb = tr.querySelector('.route-checkbox');
+                if (cb) cb.checked = checked;
+            });
+        }
+
+        function updateRowDepotAttr(sel) {
+            const tr = sel.closest('tr');
+            tr.setAttribute('data-depot-id', sel.value);
+        }
+
+        function updateCategory(cat) {
+            currentCategory = cat;
+            const isBev = (cat === 'Bev');
+
+            document.querySelectorAll('#routeList tr').forEach(tr => {
+                const typeSel = tr.querySelector('.route-type-select');
+                const weekSel = tr.querySelector('.week-pattern-select');
+
+                if (isBev) {
+                    typeSel.value = "Pre-Sale";
+                    typeSel.disabled = true;
+                    weekSel.value = "All";
+                    weekSel.disabled = true;
+                } else {
+                    typeSel.disabled = false;
+                    // Retain current value if valid or default
+                    onTypeChange(typeSel); // Re-trigger logic
+                }
+            });
+        }
+
+        function onTypeChange(selectElem) {
+            if (currentCategory === 'Bev') return; // Should be disabled anyway
+
+            const tr = selectElem.closest('tr');
+            const weekSel = tr.querySelector('.week-pattern-select');
+            const type = selectElem.value;
+
+            if (type === 'Pre-Pick') {
+                weekSel.disabled = false;
+                // Default to MWF if currently All
+                if (weekSel.value === 'All') weekSel.value = 'MWF';
+            } else {
+                weekSel.value = 'All';
+                weekSel.disabled = true;
+            }
+        }
+
+        function onStrategyChange(selectElem) {
+            const tr = selectElem.closest('tr');
+            const presSel = tr.querySelector('.pres-rate-select');
+            const val = selectElem.value;
+
+            if (val === 'Partial') {
+                presSel.disabled = false;
+            } else {
+                presSel.disabled = true;
+            }
+        }
+
+        function bulkSetType(val) {
+            if (!val) return;
+            if (currentCategory === 'Bev') {
+                alert("Cannot change type for Beverage category.");
+                return;
+            }
+            document.querySelectorAll('#routeList .route-type-select').forEach(sel => {
+                sel.value = val;
+                onTypeChange(sel); // Trigger logic for side-effects (week pattern)
+            });
+        }
+
+        function closeRouteModal() {
+            document.getElementById('routeSelectionModal').style.display = 'none';
+        }
+
+        function toggleAllRoutes(checked) {
+            document.querySelectorAll('.route-checkbox').forEach(cb => cb.checked = checked);
+        }
+
+        function executeOptimizationWithSelection() {
+            const territories = [];
+            const territoryConfig = {};
+
+            document.querySelectorAll('#routeList tr').forEach(tr => {
+                const cb = tr.querySelector('.route-checkbox');
+                if (cb.checked) {
+                    const tid = cb.value;
+                    const type = tr.querySelector('.route-type-select').value;
+                    const pattern = tr.querySelector('.week-pattern-select').value;
+                    const strategy = tr.querySelector('.strategy-select') ? tr.querySelector('.strategy-select').value : "Standard";
+                    const presRate = tr.querySelector('.pres-rate-select') ? tr.querySelector('.pres-rate-select').value : "0.95";
+
+                    let allowed_days = ['M', 'T', 'W', 'R', 'F', 'U']; // All
+
+                    if (pattern === 'MWF') allowed_days = ['M', 'W', 'F'];
+                    else if (pattern === 'TRS') allowed_days = ['T', 'R', 'U'];
+
+                    territories.push({
+                        id: tid,
+                        type: type,
+                        allowed_days: allowed_days
+                    });
+
+                    // Init Config if Needed
+                    if (!territoryConfig[tid]) territoryConfig[tid] = {};
+
+                    // Collect Depot Config
+                    const dSel = tr.querySelector('.depot-row-select');
+                    if (dSel && dSel.value) {
+                        const dObj = availableDepots.find(d => String(d.id) === String(dSel.value));
+                        if (dObj) {
+                            territoryConfig[tid].depot_id = dObj.id;
+                            territoryConfig[tid].depot_lat = dObj.lat;
+                            territoryConfig[tid].depot_lon = dObj.lon;
+                        }
+                    }
+
+                    // Collect Strategy
+                    territoryConfig[tid].strategy = strategy;
+                    territoryConfig[tid].pres_rate = presRate;
+                }
+            });
+
+            if (territories.length === 0) {
+                alert("Please select at least one route.");
+                return;
+            }
+
+            activeTerritories = new Set(territories.map(t => t.id));
+            globalTerritoryConfig = territoryConfig; // Capture for Dashboard Use
+            closeRouteModal();
+            runOptimizationInternal(territories, territoryConfig);
+        }
+
+        function bulkSetStrategy(val) {
+            if (!val) return;
+            document.querySelectorAll('#routeList .strategy-select').forEach(sel => {
+                sel.value = val;
+                onStrategyChange(sel);
+            });
+        }
+
+        function bulkSetPresRate(val) {
+            if (!val) return;
+            document.querySelectorAll('#routeList .pres-rate-select').forEach(sel => {
+                if (!sel.disabled) sel.value = val;
+            });
+        }
+
+        function runOptimization() {
+            showRouteSelectionModal();
+        }
+
+        async function runOptimizationInternal(selectedList, territoryConfig) {
+            const fileInput = document.getElementById('appUpload');
+
+            // Fix: Parse Original File Immediately
+            const readInputFile = (f) => new Promise((resolve) => {
+                const r = new FileReader();
+                r.onload = (e) => {
+                    try {
+                        const d = new Uint8Array(e.target.result);
+                        const wb = XLSX.read(d, { type: 'array' });
+                        const ws = wb.Sheets[wb.SheetNames[0]];
+                        const json = XLSX.utils.sheet_to_json(ws);
+                        resolve(json);
+                    } catch (e) { resolve([]); }
+                };
+                r.readAsArrayBuffer(f);
+            });
+            dataBefore = await readInputFile(fileInput.files[0]);
+
+            const statusFn = (text) => document.getElementById('statusMsg').innerText = text;
+            const selectionDiv = document.getElementById('versionSelection');
+
+            selectionDiv.style.display = 'none';
+            selectionDiv.innerHTML = '';
+
+            let elapsed = 0;
+            const ESTIMATE = 30;
+            statusFn(`Processing... Estimated: ${ESTIMATE}s`);
+
+            const timerId = setInterval(() => {
+                elapsed++;
+                const remaining = ESTIMATE - elapsed;
+                if (remaining > 0) statusFn(`Processing... Estimated: ${remaining}s`);
+                else statusFn(`Processing... Taking a bit longer (${elapsed}s elapsed)`);
+            }, 1000);
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+            formData.append('territories', JSON.stringify(selectedList));
+            if (territoryConfig) {
+                formData.append('territory_config', JSON.stringify(territoryConfig));
+            }
+
+            try {
+                const response = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                clearInterval(timerId);
+
+                if (response.ok) {
+                    const data = await response.json();
+                    statusFn("Optimization Complete.");
+
+                    // Fix: Reveal Side Banner so Highlights are visible
+                    document.getElementById('globalStatsBanner').style.display = 'block';
+
+                    // Add Cache Busting
+                    const ts = Date.now();
+
+                    const respV7 = await fetch(data.v7_url + `?t=${ts}`);
+                    blobV7 = await respV7.blob();
+
+                    const respV8 = await fetch(data.v8_url + `?t=${ts}`);
+                    blobV8 = await respV8.blob();
+
+                    const respV9 = await fetch(data.v9_url + `?t=${ts}`);
+                    blobV9 = await respV9.blob();
+
+                    const readBlob = (b) => new Promise((resolve, reject) => {
+                        const r = new FileReader();
+                        r.onload = (e) => {
+                            try {
+                                const wb = XLSX.read(e.target.result, { type: 'array' });
+                                const ws = wb.Sheets[wb.SheetNames[0]];
+                                resolve(XLSX.utils.sheet_to_json(ws));
+                            } catch (err) { reject(err); }
+                        };
+                        r.readAsArrayBuffer(b);
+                    });
+
+                    const jsonV7 = await readBlob(blobV7);
+                    const jsonV8 = await readBlob(blobV8);
+                    const jsonV9 = await readBlob(blobV9);
+
+                    globalDataV7 = jsonV7;
+                    globalDataV8 = jsonV8;
+                    globalDataV9 = jsonV9;
+
+                    updateBannerStats("");
+
+                    // --- HYBRID LOGIC & REPORT ---
+                    let optimizationReport = [];
+
+                    const createHybridDataset = (d7, d8, d9) => {
+                        const hybrid = [];
+                        optimizationReport = [];
+
+                        // Group by Territory (Normalized String ID)
+                        const getTerritoryData = (data) => {
+                            const map = {};
+                            data.forEach(r => {
+                                const tid = String(r['TERRITORY ID']);
+                                if (!map[tid]) map[tid] = [];
+                                map[tid].push(r);
+                            });
+                            return map;
+                        };
+
+                        const map7 = getTerritoryData(d7);
+                        const map8 = getTerritoryData(d8);
+                        const map9 = getTerritoryData(d9);
+
+                        const allTids = new Set([...Object.keys(map7), ...Object.keys(map8), ...Object.keys(map9)]);
+
+                        allTids.forEach(tid => {
+                            const rows7 = map7[tid] || [];
+                            const rows8 = map8[tid] || [];
+                            const rows9 = map9[tid] || [];
+
+                            // Calculate Distances
+                            const dist7 = rows7.length ? calculateTotalDistance(rows7) : Infinity;
+                            const dist8 = rows8.length ? calculateTotalDistance(rows8) : Infinity;
+                            const dist9 = rows9.length ? calculateTotalDistance(rows9) : Infinity;
+
+                            let source = "";
+
+                            // Pick Winner (Lower is better)
+                            // Compare 7 vs 8 vs 9
+                            const minD = Math.min(dist7, dist8, dist9);
+
+                            if (minD === dist9) {
+                                hybrid.push(...rows9);
+                                source = "V9 (Experimental)";
+                            } else if (minD === dist8) {
+                                hybrid.push(...rows8);
+                                source = "V8 (Star/Blob)";
+                            } else {
+                                hybrid.push(...rows7);
+                                source = "V7 (Angular)";
+                            }
+
+                            // Report Entry
+                            optimizationReport.push({
+                                "Territory ID": tid,
+                                "Selected Model": source,
+                                "V7 KM": dist7 === Infinity ? "N/A" : dist7.toFixed(1),
+                                "V8 KM": dist8 === Infinity ? "N/A" : dist8.toFixed(1),
+                                "V9 KM": dist9 === Infinity ? "N/A" : dist9.toFixed(1),
+                                "Best KM": minD === Infinity ? "N/A" : minD.toFixed(1)
+                            });
+                        });
+                        return hybrid;
+                    };
+
+                    const hybridJson = createHybridDataset(jsonV7, jsonV8, jsonV9);
+
+                    // Set Global Data After to Hybrid
+                    dataAfter = hybridJson;
+
+                    // --- UPDATE UI ---
+                    selectionDiv.style.display = 'flex';
+                    selectionDiv.style.alignItems = 'center';
+                    selectionDiv.style.gap = '15px';
+                    statusFn("Optimization Complete. Displaying 'Best of Best' results.");
+
+                    // Calc Filtered Totals for Display
+                    const calcFilteredTotal = (json, strategy = 'row_data') => {
+                        const filtered = json.filter(d => activeTerritories && activeTerritories.has(d['TERRITORY ID'].toString()));
+                        return calculateTotalDistance(filtered, strategy);
+                    };
+
+                    const distOrig = calcFilteredTotal(dataBefore, 'ui_selection'); // Original Filtered using UI Selection
+                    const distOpt = calcFilteredTotal(hybridJson, 'ui_selection');  // Hybrid Filtered using UI Selection
+
+                    // Clean previous
+                    selectionDiv.innerHTML = '';
+
+                    // 1. Stats Text
+                    const statsDiv = document.createElement('div');
+                    statsDiv.innerHTML = `
+                        <div style="font-weight:bold; color:#333;">Original KM: <span style="color:#555;">${distOrig.toFixed(1)} km</span></div>
+                        <div style="font-weight:bold; color:#d32f2f;">Optimized KM: <span style="color:#2e7d32;">${distOpt.toFixed(1)} km</span></div>
+                    `;
+                    selectionDiv.appendChild(statsDiv);
+
+                    // 2. Download Button (Generates file from hybridJson)
+                    const dwnBtn = document.createElement('button');
+                    dwnBtn.innerText = "Download Optimized Route";
+                    dwnBtn.style.cssText = "padding:8px 15px; background:#1976d2; color:white; border:none; border-radius:4px; cursor:pointer; font-weight:bold;";
+
+                    dwnBtn.onclick = () => {
+                        // Convert hybridJson to Sheet
+                        const ws = XLSX.utils.json_to_sheet(hybridJson);
+                        const wb = XLSX.utils.book_new();
+                        XLSX.utils.book_append_sheet(wb, ws, "TP");
+                        XLSX.writeFile(wb, "Optimized_Route_Best.xls");
+                    };
+                    selectionDiv.appendChild(dwnBtn);
+
+                    // 3. Download Report
+                    const repBtn = document.createElement('button');
+                    repBtn.innerText = "Download Report";
+                    repBtn.style.cssText = "padding:8px 15px; background:#555; color:white; border:none; border-radius:4px; cursor:pointer;";
+                    repBtn.onclick = () => {
+                        const wsRep = XLSX.utils.json_to_sheet(optimizationReport);
+                        const wbRep = XLSX.utils.book_new();
+                        XLSX.utils.book_append_sheet(wbRep, wsRep, "Optimization Report");
+                        XLSX.writeFile(wbRep, "Optimization_Report.xlsx");
+                    };
+                    selectionDiv.appendChild(repBtn);
+
+                    // Load to Map
+                    lastOptimizedBlob = null;
+                    updateTerritories(hybridJson);
+                    alert("Optimized result (Hybrid Best) loaded!");
+
+                    if (dataBefore.length === 0) processFile(fileInput.files[0], 'before');
+
+                } else {
+                    statusFn("Error: " + await response.text());
+                }
+            } catch (error) {
+                clearInterval(timerId);
+                console.error(error);
+                statusFn("Network Error.");
+            }
+        }
+
+        function loadOptimizedFromApp() {
+            if (lastOptimizedBlob) {
+                const reader = new FileReader();
+                reader.onload = (evt) => {
+                    try {
+                        const data = evt.target.result;
+                        const wb = XLSX.read(data, { type: 'array' });
+                        const wsname = wb.SheetNames[0];
+                        const ws = wb.Sheets[wsname];
+                        const json = XLSX.utils.sheet_to_json(ws);
+
+                        dataAfter = json;
+                        updateTerritories(json);
+                        alert("Optimized data loaded into map view! (" + json.length + " rows)");
+                    } catch (e) {
+                        console.error(e);
+                        alert("Error parsing file: " + e.message);
+                    }
+                };
+                reader.readAsArrayBuffer(lastOptimizedBlob);
+            } else {
+                alert("No optimized file found in memory. Please run optimization first.");
+            }
+        }
+
+        function updateTerritories(json) {
+            territories.clear();
+            json.forEach(row => {
+                const tid = row['TERRITORY ID'];
+                if (tid) {
+                    if (activeTerritories) {
+                        if (activeTerritories.has(tid.toString())) territories.add(tid);
+                    } else {
+                        territories.add(tid);
+                    }
+                }
+            });
+
+            const select = document.getElementById('territorySelect');
+            select.innerHTML = '<option value="">-- TÜM BÖLGELER (HEPSİ) --</option>';
+            Array.from(territories).sort().forEach(t => {
+                const opt = document.createElement('option');
+                opt.value = t;
+                opt.innerText = t;
+                select.appendChild(opt);
+            });
+            select.disabled = false;
+
+            // Auto-refresh with ALL data
+            drawMap("");
+            updateDashboard("");
+            updateBannerStats("");
+        }
+
+        document.getElementById('territorySelect').addEventListener('change', (e) => {
+            const range = e.target.value;
+            // Independent execution to prevent one crash stopping others
+            try { drawMap(range); } catch (e) { console.error("Map Draw Error:", e); }
+            try { updateDashboard(range); } catch (e) { console.error("Dashboard Error:", e); }
+            try { updateBannerStats(range); } catch (e) { console.error("Stats Error:", e); }
+        });
+
+        function updateBannerStats(tid) {
+            let subsetBefore, subsetV7, subsetV8, subsetV9;
+
+            // Helper to apply selection filter
+            const filterBySelection = (data) => {
+                if (!activeTerritories) return data;
+                return data.filter(d => activeTerritories.has(d['TERRITORY ID'].toString()));
+            };
+
+            if (!tid || tid === "") {
+                subsetBefore = filterBySelection(dataBefore);
+                subsetV7 = globalDataV7 ? filterBySelection(globalDataV7) : [];
+                subsetV8 = globalDataV8 ? filterBySelection(globalDataV8) : [];
+                subsetV9 = globalDataV9 ? filterBySelection(globalDataV9) : [];
+            } else {
+                const tidStr = String(tid);
+
+                // Safe Filter Helper
+                const safeFilter = (data) => {
+                    if (!data) return [];
+                    return data.filter(d => {
+                        const rowId = d['TERRITORY ID'];
+                        return rowId != null && String(rowId) === tidStr;
+                    });
+                };
+
+                subsetBefore = safeFilter(dataBefore);
+                subsetV7 = safeFilter(globalDataV7);
+                subsetV8 = safeFilter(globalDataV8);
+                subsetV9 = safeFilter(globalDataV9);
+            }
+
+            const distOrig = subsetBefore && subsetBefore.length ? calculateTotalDistance(subsetBefore, 'ui_selection') : 0;
+            const distV7 = subsetV7 && subsetV7.length ? calculateTotalDistance(subsetV7, 'ui_selection') : 0;
+            const distV8 = subsetV8 && subsetV8.length ? calculateTotalDistance(subsetV8, 'ui_selection') : 0;
+            const distV9 = subsetV9 && subsetV9.length ? calculateTotalDistance(subsetV9, 'ui_selection') : 0;
+
+            const elOrig = document.getElementById('statOriginal');
+            const elV7 = document.getElementById('statV7');
+            const elV8 = document.getElementById('statV8');
+            const elV9 = document.getElementById('statV9');
+
+            if (elOrig) elOrig.innerText = distOrig.toFixed(1) + " km";
+
+            const resetStyle = (el) => {
+                if (!el) return;
+                el.innerText = "N/A";
+                el.style.border = 'none';
+                el.style.backgroundColor = 'transparent';
+                el.style.borderRadius = '0';
+                el.style.padding = '0';
+            };
+
+            resetStyle(elV7);
+            resetStyle(elV8);
+            resetStyle(elV9);
+
+            if (elV7 && distV7 > 0) elV7.innerText = distV7.toFixed(1) + " km";
+            if (elV8 && distV8 > 0) elV8.innerText = distV8.toFixed(1) + " km";
+            if (elV9 && distV9 > 0) elV9.innerText = distV9.toFixed(1) + " km";
+
+            // Update Labels based on Strategy
+            const labelV7 = document.getElementById('labelV7');
+            const labelV8 = document.getElementById('labelV8');
+            const labelV9 = document.getElementById('labelV9');
+
+            let strat = "Standard";
+            if (tid && tid !== "" && globalTerritoryConfig && globalTerritoryConfig[tid] && globalTerritoryConfig[tid].strategy) {
+                strat = globalTerritoryConfig[tid].strategy;
+            }
+
+            if (strat === "Week Only" || strat === "WeekOnly") {
+                if (labelV7) labelV7.innerText = "V7 (Week Only):";
+                if (labelV8) labelV8.innerText = "V8 (Week Only):";
+                if (labelV9) labelV9.innerText = "V9 (Week Only):";
+            } else if (strat === "Partial") {
+                let pRate = "0.95";
+                if (globalTerritoryConfig && globalTerritoryConfig[tid] && globalTerritoryConfig[tid].pres_rate) {
+                    pRate = globalTerritoryConfig[tid].pres_rate;
+                }
+                const pPercent = Math.round(parseFloat(pRate) * 100);
+
+                if (labelV7) labelV7.innerText = `V7 (Partial ${pPercent}%):`;
+                if (labelV8) labelV8.innerText = `V8 (Partial ${pPercent}%):`;
+                if (labelV9) labelV9.innerText = `V9 (Partial ${pPercent}%):`;
+            } else {
+                // Reset to Standard
+                if (labelV7) labelV7.innerText = "V7 (Angular):";
+                if (labelV8) labelV8.innerText = "V8 (Star/Blob):";
+                if (labelV9) labelV9.innerText = "V9 (Smart Swap):";
+            }
+
+            // Highlight Winner 
+            if (tid && tid !== "") {
+                const dists = [];
+                if (distV7 > 0) dists.push({ id: 'v7', val: distV7, el: elV7 });
+                if (distV8 > 0) dists.push({ id: 'v8', val: distV8, el: elV8 });
+                if (distV9 > 0) dists.push({ id: 'v9', val: distV9, el: elV9 });
+
+                if (dists.length > 0) {
+                    // Sort by distance asc
+                    dists.sort((a, b) => a.val - b.val);
+                    const winner = dists[0];
+
+                    if (winner.el) {
+                        winner.el.style.border = "2px solid #2e7d32";
+                        winner.el.style.borderRadius = "50px";
+                        winner.el.style.padding = "2px 8px";
+                        winner.el.style.backgroundColor = "#e8f5e9";
+                    }
+                }
+            }
+        }
+
+        function drawDepots() {
+            depotLayerBefore.clearLayers();
+            depotLayerAfter.clearLayers();
+
+            const houseIcon = L.divIcon({
+                html: '<div style="font-size:24px; line-height:1; text-align:center; filter: drop-shadow(0px 0px 2px white);">🏠</div>',
+                className: 'custom-depot-icon',
+                iconSize: [30, 30],
+                iconAnchor: [15, 15]
+            });
+
+            activeDepotIds.forEach(did => {
+                let dInfo = null;
+                // Try finding in availableDepots (contains Lat/Lon)
+                if (availableDepots) {
+                    dInfo = availableDepots.find(x => String(x.id) === String(did));
+                }
+
+                // If not found, maybe look in currentDepotMap but that might not have coords if manually added without data?
+                // Actually currentDepotMap only stores name/inFile.
+                // We rely on availableDepots for coordinates.
+
+                if (dInfo && dInfo.lat && dInfo.lon) {
+                    const marker = L.marker([dInfo.lat, dInfo.lon], { icon: houseIcon });
+
+                    const pContent = `
+                        <div style="text-align:center;">
+                            <b>${dInfo.name}</b><br/>
+                            <span style="font-size:10px; color:gray;">Depot ID: ${dInfo.id}</span>
+                        </div>
+                    `;
+                    marker.bindPopup(pContent);
+
+                    depotLayerBefore.addLayer(marker);
+                    // Clone for After map
+                    const marker2 = L.marker([dInfo.lat, dInfo.lon], { icon: houseIcon });
+                    marker2.bindPopup(pContent);
+                    depotLayerAfter.addLayer(marker2);
+                }
+            });
+        }
+
+        function drawMap(tid) {
+            markersBefore.clearLayers();
+            markersAfter.clearLayers();
+            drawDepots();
+
+            let subsetBefore, subsetAfter;
+
+            const filterBySelection = (data) => {
+                if (!activeTerritories) return data;
+                return data.filter(d => activeTerritories.has(d['TERRITORY ID'].toString()));
+            };
+
+            if (!tid || tid === "") {
+                subsetBefore = filterBySelection(dataBefore);
+                subsetAfter = filterBySelection(dataAfter);
+            } else {
+                subsetBefore = dataBefore.filter(d => d['TERRITORY ID'] == tid);
+                subsetAfter = dataAfter.filter(d => d['TERRITORY ID'] == tid);
+            }
+
+            // Helper to render a set of points to a layer
+            const renderLayer = (data, layerGroup) => {
+                // Aggregate by Location
+                const agg = {};
+
+                data.forEach(p => {
+                    // Support both LATITUDE/LONGITUDE and Lat/Lon
+                    let lat = p['LATITUDE'] || p['Lat'] || p['KP_LATITUDE'];
+                    let lon = p['LONGITUDE'] || p['Lon'] || p['KP_LONGITUDE'];
+
+                    const latVal = parseFloat(lat ? lat.toString().replace(',', '.') : 0);
+                    const lonVal = parseFloat(lon ? lon.toString().replace(',', '.') : 0);
+
+                    if (!latVal || !lonVal) return;
+
+                    // Filter Logic
+                    let show = true;
+                    // Handle Multi-Day Strings (e.g. "MF", "MWF")
+                    const rowDayStr = p['DAY'] ? p['DAY'].toString().toUpperCase() : "";
+
+                    if (activeDayFilters.size > 0) {
+                        let dMatch = false;
+                        // Check if ANY char in rowDayStr is in filters
+                        // Or if the full string matches standard Names
+                        if (activeDayFilters.has(rowDayStr)) dMatch = true;
+                        else {
+                            // Check individual chars: M, T, W, R, F, U
+                            for (const char of rowDayStr) {
+                                if (activeDayFilters.has(char)) { dMatch = true; break; }
+                            }
+                            // Fallback for "1-PAZARTESI" legacy format
+                            if (rowDayStr.includes('PAZARTESI') && activeDayFilters.has('M')) dMatch = true;
+                            if (rowDayStr.includes('SALI') && activeDayFilters.has('T')) dMatch = true;
+                            if (rowDayStr.includes('ÇARŞAMBA') && activeDayFilters.has('W')) dMatch = true;
+                            if (rowDayStr.includes('PERŞEMBE') && activeDayFilters.has('R')) dMatch = true;
+                            if (rowDayStr.includes('CUMA') && activeDayFilters.has('F')) dMatch = true;
+                            if (rowDayStr.includes('CUMARTESI') && activeDayFilters.has('U')) dMatch = true;
+                            if (rowDayStr.includes('PAZAR') && activeDayFilters.has('S')) dMatch = true;
+                        }
+                        if (!dMatch) show = false;
+                    }
+
+                    // Support FREKANS / Freq
+                    const freqVal = p['FREKANS'] || p['Freq'] || 0;
+                    const pFreq = parseInt(freqVal);
+
+                    if (activeFreqFilters.size > 0 && !activeFreqFilters.has(pFreq)) show = false;
+                    if (activeWeekFilters.size > 0) {
+                        let wMatch = false;
+                        const pWeek = p['WEEK'] ? p['WEEK'].toString() : "";
+                        activeWeekFilters.forEach(w => { if (pWeek.includes(w.toString())) wMatch = true; });
+                        if (!wMatch) show = false;
+                    }
+
+                    if (!show) return;
+
+                    const key = `${latVal.toFixed(5)}_${lonVal.toFixed(5)}`;
+                    if (!agg[key]) {
+                        agg[key] = {
+                            lat: latVal,
+                            lon: lonVal,
+                            days: new Set(),
+                            details: []
+                        };
+                    }
+
+                    // Add individual days to Set
+                    // If "MF", add 'M' and 'F'
+                    // If "1-PAZARTESI", add 'M'
+                    if (rowDayStr.length <= 4 && /^[MTWRFUS]+$/.test(rowDayStr)) {
+                        for (const char of rowDayStr) agg[key].days.add(char);
+                    } else {
+                        // Legacy/Full Name Support
+                        if (rowDayStr.includes('PAZARTESI') || rowDayStr.includes('MONDAY')) agg[key].days.add('M');
+                        else if (rowDayStr.includes('SALI') || rowDayStr.includes('TUESDAY')) agg[key].days.add('T');
+                        else if (rowDayStr.includes('ÇARŞAMBA') || rowDayStr.includes('WEDNESDAY')) agg[key].days.add('W');
+                        else if (rowDayStr.includes('PERŞEMBE') || rowDayStr.includes('THURSDAY')) agg[key].days.add('R');
+                        else if (rowDayStr.includes('CUMA') || rowDayStr.includes('FRIDAY')) agg[key].days.add('F');
+                        else if (rowDayStr.includes('CUMARTESI') || rowDayStr.includes('SATURDAY')) agg[key].days.add('U');
+                        else if (rowDayStr.includes('PAZAR') || rowDayStr.includes('SUNDAY')) agg[key].days.add('S');
+                        else agg[key].days.add(rowDayStr); // Fallback
+                    }
+
+                    agg[key].details.push(p);
+                });
+
+                // Plot Aggregated Points
+                Object.values(agg).forEach(item => {
+                    const uniqueDays = Array.from(item.days).sort();
+
+                    // Popup Content
+                    let popupHtml = `<b>${item.details[0]['OUTLET NAME']}</b><br>`;
+                    item.details.forEach(d => {
+                        popupHtml += `Day: ${d['DAY']}, Freq: ${d['FREKANS']}<br>`;
+                    });
+
+                    let icon;
+
+                    if (uniqueDays.length === 1) {
+                        // Standard Pin
+                        const color = getColor(uniqueDays[0]);
+                        icon = L.divIcon({
+                            className: 'custom-div-icon',
+                            html: `<div class="marker-pin" style="background-color: ${color};"></div>`,
+                            iconSize: [14, 14],
+                            iconAnchor: [7, 7]
+                        });
+                    } else {
+                        // Pie Chart
+                        // Generate Conic Gradient
+                        let gradientStr = [];
+                        const step = 100 / uniqueDays.length;
+                        uniqueDays.forEach((d, idx) => {
+                            const color = getColor(d);
+                            const start = idx * step;
+                            const end = (idx + 1) * step;
+                            gradientStr.push(`${color} ${start}% ${end}%`);
+                        });
+
+                        const style = `background: conic-gradient(${gradientStr.join(', ')}); width:16px; height:16px; border-radius:50%; border:2px solid white; box-shadow:0 1px 3px rgba(0,0,0,0.5);`;
+
+                        icon = L.divIcon({
+                            className: 'custom-div-icon',
+                            html: `<div style="${style}"></div>`,
+                            iconSize: [16, 16],
+                            iconAnchor: [8, 8]
+                        });
+                    }
+
+                    const marker = L.marker([item.lat, item.lon], { icon: icon })
+                        .bindPopup(popupHtml);
+                    layerGroup.addLayer(marker);
+                });
+
+                // Return bounds
+                const bounds = L.latLngBounds([]);
+                Object.values(agg).forEach(i => bounds.extend([i.lat, i.lon]));
+                return bounds;
+            };
+
+            const b1 = renderLayer(subsetBefore, markersBefore);
+            const b2 = renderLayer(subsetAfter, markersAfter);
+
+            if (b1 && b1.isValid()) mapBefore.fitBounds(b1);
+        }
+
+        // --- DASHBOARD LOGIC ---
+
+        function parseServiceTime(str) {
+            if (!str) return 0; // minutes
+            // expects HH:MM
+            try {
+                // if it's a date object from excel
+                if (typeof str === 'number') {
+                    // excel fraction of day
+                    return Math.round(str * 24 * 60);
+                }
+                const parts = str.toString().split(':');
+                if (parts.length >= 2) {
+                    return parseInt(parts[0]) * 60 + parseInt(parts[1]);
+                }
+            } catch (e) { return 0; }
+            return 0;
+        }
+
+        function haversine(lat1, lon1, lat2, lon2) {
+            const R = 6371; // km
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            return R * c;
+        }
+
+        function updateDashboard(tid) {
+            // Filter Data
+            let subsetBefore, subsetAfter;
+            const filterBySelection = (data) => {
+                if (!activeTerritories) return data;
+                return data.filter(d => activeTerritories.has(d['TERRITORY ID'].toString()));
+            };
+
+            if (!tid || tid === "") {
+                subsetBefore = filterBySelection(dataBefore);
+                subsetAfter = filterBySelection(dataAfter);
+            } else {
+                subsetBefore = dataBefore.filter(d => d['TERRITORY ID'] == tid);
+                subsetAfter = dataAfter.filter(d => d['TERRITORY ID'] == tid);
+            }
+
+            renderStatsTable(subsetBefore, '#statsTableBefore');
+            renderStatsTable(subsetAfter, '#statsTableAfter');
+        }
+
+        function renderStatsTable(data, tableSelector) {
+            const table = document.querySelector(tableSelector);
+            const thead = table.querySelector('thead');
+            const tbody = table.querySelector('tbody');
+
+            // Render Header (Always Re-render to update Active State)
+            const getHeaderClass = (type, val) => {
+                if (type === 'day' && activeDayFilters.has(val)) return 'filter-header active';
+                if (type === 'week' && activeWeekFilters.has(val)) return 'filter-header active';
+                return 'filter-header';
+            };
+
+            thead.innerHTML = `
+            <tr style="background: #f4f4f4; color: #333;">
+                <th style="text-align: left; padding: 5px; min-width: 80px;">Metric</th>
+                <th colspan="4" style="border-right: 2px solid #fff; background: #ddd;">Total</th>
+                <th colspan="4" onclick="toggleDayFilter('M')" class="${getHeaderClass('day', 'M')}" style="background: #4169E1; color: white;">Pazartesi</th>
+                <th colspan="4" onclick="toggleDayFilter('T')" class="${getHeaderClass('day', 'T')}" style="background: #4CAF50; color: white;">Salı</th>
+                <th colspan="4" onclick="toggleDayFilter('W')" class="${getHeaderClass('day', 'W')}" style="background: #E91E63; color: white;">Çarşamba</th>
+                <th colspan="4" onclick="toggleDayFilter('R')" class="${getHeaderClass('day', 'R')}" style="background: #F44336; color: white;">Perşembe</th>
+                <th colspan="4" onclick="toggleDayFilter('F')" class="${getHeaderClass('day', 'F')}" style="background: #FF9800; color: white;">Cuma</th>
+                <th colspan="4" onclick="toggleDayFilter('U')" class="${getHeaderClass('day', 'U')}" style="background: #795548; color: white;">Cumartesi</th>
+            </tr>
+            <tr style="background: #eee;">
+                <th style="padding: 4px;"></th>
+                <th onclick="toggleWeekFilter(1)" class="${getHeaderClass('week', 1)}">W1</th>
+                <th onclick="toggleWeekFilter(2)" class="${getHeaderClass('week', 2)}">W2</th>
+                <th onclick="toggleWeekFilter(3)" class="${getHeaderClass('week', 3)}">W3</th>
+                <th onclick="toggleWeekFilter(4)" class="${getHeaderClass('week', 4)}">W4</th>
+
+                <th onclick="toggleWeekFilter(1)" class="${getHeaderClass('week', 1)}">W1</th>
+                <th onclick="toggleWeekFilter(2)" class="${getHeaderClass('week', 2)}">W2</th>
+                <th onclick="toggleWeekFilter(3)" class="${getHeaderClass('week', 3)}">W3</th>
+                <th onclick="toggleWeekFilter(4)" class="${getHeaderClass('week', 4)}">W4</th>
+
+                <th onclick="toggleWeekFilter(1)" class="${getHeaderClass('week', 1)}">W1</th>
+                <th onclick="toggleWeekFilter(2)" class="${getHeaderClass('week', 2)}">W2</th>
+                <th onclick="toggleWeekFilter(3)" class="${getHeaderClass('week', 3)}">W3</th>
+                <th onclick="toggleWeekFilter(4)" class="${getHeaderClass('week', 4)}">W4</th>
+
+                <th onclick="toggleWeekFilter(1)" class="${getHeaderClass('week', 1)}">W1</th>
+                <th onclick="toggleWeekFilter(2)" class="${getHeaderClass('week', 2)}">W2</th>
+                <th onclick="toggleWeekFilter(3)" class="${getHeaderClass('week', 3)}">W3</th>
+                <th onclick="toggleWeekFilter(4)" class="${getHeaderClass('week', 4)}">W4</th>
+                
+                <th onclick="toggleWeekFilter(1)" class="${getHeaderClass('week', 1)}">W1</th>
+                <th onclick="toggleWeekFilter(2)" class="${getHeaderClass('week', 2)}">W2</th>
+                <th onclick="toggleWeekFilter(3)" class="${getHeaderClass('week', 3)}">W3</th>
+                <th onclick="toggleWeekFilter(4)" class="${getHeaderClass('week', 4)}">W4</th>
+                
+                <th onclick="toggleWeekFilter(1)" class="${getHeaderClass('week', 1)}">W1</th>
+                <th onclick="toggleWeekFilter(2)" class="${getHeaderClass('week', 2)}">W2</th>
+                <th onclick="toggleWeekFilter(3)" class="${getHeaderClass('week', 3)}">W3</th>
+                <th onclick="toggleWeekFilter(4)" class="${getHeaderClass('week', 4)}">W4</th>
+                
+                <th onclick="toggleWeekFilter(1)" class="${getHeaderClass('week', 1)}">W1</th>
+                <th onclick="toggleWeekFilter(2)" class="${getHeaderClass('week', 2)}">W2</th>
+                <th onclick="toggleWeekFilter(3)" class="${getHeaderClass('week', 3)}">W3</th>
+                <th onclick="toggleWeekFilter(4)" class="${getHeaderClass('week', 4)}">W4</th>
+            </tr>`;
+
+            // --- Calculation Logic ---
+            const days = ['M', 'T', 'W', 'R', 'F', 'U'];
+
+            const metrics = {
+                'Ziyaret Sayısı': { total: [0, 0, 0, 0], days: {} },
+                'Mesafe (Km)': { total: [0, 0, 0, 0], days: {} },
+                'Hizmet Süresi': { total: [0, 0, 0, 0], days: {} }
+            };
+
+            days.forEach(d => {
+                metrics['Ziyaret Sayısı'].days[d] = [0, 0, 0, 0];
+                metrics['Mesafe (Km)'].days[d] = [0, 0, 0, 0];
+                metrics['Hizmet Süresi'].days[d] = [0, 0, 0, 0];
+            });
+
+            const dayPoints = {};
+            days.forEach(d => dayPoints[d] = []);
+
+            data.forEach(row => {
+                const rowDayStr = row['DAY'] ? row['DAY'].toString().toUpperCase() : "";
+
+                // If standard single day, add directly
+                if (days.includes(rowDayStr)) {
+                    dayPoints[rowDayStr].push(row);
+                } else {
+                    // Check for multi-day usage
+                    // Legacy formats + Code Strings
+                    if (rowDayStr.includes('PAZARTESI') || rowDayStr.includes('MONDAY')) dayPoints['M'].push(row);
+                    else if (rowDayStr.includes('SALI') || rowDayStr.includes('TUESDAY')) dayPoints['T'].push(row);
+                    else if (rowDayStr.includes('ÇARŞAMBA') || rowDayStr.includes('WEDNESDAY')) dayPoints['W'].push(row);
+                    else if (rowDayStr.includes('PERŞEMBE') || rowDayStr.includes('THURSDAY')) dayPoints['R'].push(row);
+                    else if (rowDayStr.includes('CUMA') || rowDayStr.includes('FRIDAY')) dayPoints['F'].push(row);
+                    else if (rowDayStr.includes('CUMARTESI') || rowDayStr.includes('SATURDAY')) dayPoints['U'].push(row);
+                    else if (rowDayStr.includes('PAZAR') || rowDayStr.includes('SUNDAY')) dayPoints['S'].push(row);
+                    else {
+                        // Check if it's a code string (e.g. MWF)
+                        for (const d of days) {
+                            if (rowDayStr.includes(d)) {
+                                dayPoints[d].push(row);
+                            }
+                        }
+                    }
+                }
+            });
+
+            days.forEach(d => {
+                const points = dayPoints[d];
+                points.sort((a, b) => (a['ORDER'] || 0) - (b['ORDER'] || 0));
+
+                for (let w = 1; w <= 4; w++) {
+                    const weekPoints = points.filter(p => {
+                        const weeks = p['WEEK'] ? p['WEEK'].toString() : '';
+                        return weeks.includes(w.toString());
+                    });
+
+                    let wDist = 0;
+                    let wPrevLat = DEPOT_COORDS[0];
+                    let wPrevLon = DEPOT_COORDS[1];
+                    let wVisits = 0;
+                    let wService = 0;
+
+                    weekPoints.forEach(p => {
+                        const lat = parseFloat(p['LATITUDE'] ? p['LATITUDE'].toString().replace(',', '.') : 0);
+                        const lon = parseFloat(p['LONGITUDE'] ? p['LONGITUDE'].toString().replace(',', '.') : 0);
+
+                        if (lat && lon) {
+                            wDist += haversine(wPrevLat, wPrevLon, lat, lon);
+                            wPrevLat = lat;
+                            wPrevLon = lon;
+                        }
+                        wVisits++;
+                        wService += parseServiceTime(p['SERVICE TIME']);
+                    });
+
+                    if (weekPoints.length > 0) {
+                        wDist += haversine(wPrevLat, wPrevLon, DEPOT_COORDS[0], DEPOT_COORDS[1]);
+                    }
+
+                    metrics['Ziyaret Sayısı'].days[d][w - 1] = wVisits;
+                    metrics['Mesafe (Km)'].days[d][w - 1] = wDist;
+                    metrics['Hizmet Süresi'].days[d][w - 1] = wService;
+
+                    metrics['Ziyaret Sayısı'].total[w - 1] += wVisits;
+                    metrics['Mesafe (Km)'].total[w - 1] += wDist;
+                    metrics['Hizmet Süresi'].total[w - 1] += wService;
+                }
+            });
+
+            // Render Rows
+            tbody.innerHTML = '';
+
+            // Check if no data
+            if (data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="30" style="padding:10px;">No data available</td></tr>';
+                return;
+            }
+
+            ['Ziyaret Sayısı', 'Mesafe (Km)', 'Hizmet Süresi'].forEach(metric => {
+                const tr = document.createElement('tr');
+                tr.style.borderBottom = '1px solid #eee';
+
+                let html = `<td style="text-align:left; padding:5px; font-weight:bold; white-space:nowrap;">${metric}</td>`;
+
+                for (let i = 0; i < 4; i++) {
+                    let val = metrics[metric].total[i];
+                    if (metric === 'Mesafe (Km)') val = val.toFixed(1);
+                    if (metric === 'Hizmet Süresi') val = (val / 60).toFixed(1) + 'h';
+                    html += `<td style="background:#eee; font-weight:bold;">${val}</td>`;
+                }
+
+                days.forEach(d => {
+                    for (let i = 0; i < 4; i++) {
+                        let val = metrics[metric].days[d][i];
+                        if (metric === 'Mesafe (Km)') val = val.toFixed(1);
+                        if (metric === 'Hizmet Süresi') val = (val / 60).toFixed(1) + 'h';
+                        html += `<td>${val}</td>`;
+                    }
+                });
+
+                tr.innerHTML = html;
+                tbody.appendChild(tr);
+            });
+        }
+        // Initial Protocol Check
+        if (window.location.protocol === 'file:') {
+            const appPanel = document.querySelector('#controls > div'); // The blue app panel
+            const warning = document.createElement('div');
+            warning.style.cssText = "background: #fff3cd; color: #856404; padding: 10px; border: 1px solid #ffeeba; margin-bottom: 10px; border-radius: 4px; font-weight: bold;";
+            warning.innerHTML = "⚠️ App Mode requires a server. Please open <a href='http://localhost:5000' target='_blank'>http://localhost:5000</a> to use the optimization features.";
+            appPanel.insertBefore(warning, appPanel.firstChild);
+        }
+
+        // --- NEW DEPOT CHIP UI LOGIC ---
+        let activeDepotIds = new Set();
+        let currentDepotMap = {}; // id -> {name, inFile}
+
+        async function showRouteSelectionModal() {
+            const fileInput = document.getElementById('appUpload');
+            if (!fileInput.files[0]) {
+                alert("Please select a file first.");
+                return;
+            }
+
+            await ensureDepotsLoaded();
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const data = new Uint8Array(e.target.result);
+                const wb = XLSX.read(data, { type: 'array' });
+                const ws = wb.Sheets[wb.SheetNames[0]];
+                const json = XLSX.utils.sheet_to_json(ws);
+
+                // --- 1. Analyze Depots form File ---
+                const fileDepotIDs = new Set();
+                const territoryDepotMap = {};
+                const customDepotNames = {};
+
+                json.forEach(row => {
+                    const tid = row['TERRITORY ID'];
+                    const did = row['DEPOT ID'];
+                    const dName = row['DEPOT NAME'] || row['Depot Name'] || row['Depot_Name'];
+
+                    if (tid) {
+                        if (did) {
+                            const didStr = String(did).trim();
+                            fileDepotIDs.add(didStr);
+                            territoryDepotMap[tid] = didStr;
+
+                            if (dName && !customDepotNames[didStr]) {
+                                customDepotNames[didStr] = String(dName).trim();
+                            }
+                        }
+                    }
+                });
+
+                // --- 2. Initialize Active Depots ---
+                activeDepotIds = new Set(fileDepotIDs);
+                currentDepotMap = {};
+
+                availableDepots.forEach(d => {
+                    currentDepotMap[String(d.id)] = { name: d.name, inFile: false };
+                });
+
+                fileDepotIDs.forEach(did => {
+                    const existingName = currentDepotMap[did]?.name;
+                    const customName = customDepotNames[did] || (existingName ? existingName : `Depot ${did}`);
+                    currentDepotMap[did] = {
+                        name: customName,
+                        inFile: true
+                    };
+                });
+
+                // --- 3. Render UI Structure ---
+                const filterContainer = document.getElementById('depotFilterContainer');
+                filterContainer.style.display = "block"; // Force Display
+                filterContainer.style.maxHeight = "none";
+                filterContainer.style.overflowY = "visible";
+                filterContainer.style.background = "transparent";
+                filterContainer.style.border = "none";
+                filterContainer.style.padding = "0";
+
+                filterContainer.innerHTML = `
+                <div style="margin-bottom:5px; font-weight:bold; font-size:12px;">Active Depots (Routes):</div>
+                <div id="depotChips" style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;"></div>
+                
+                <div style="display:flex; align-items:center; gap:10px; margin-bottom:5px;">
+                    <select id="addDepotSelect" style="padding:4px; font-size:12px; max-width:200px;">
+                        <option value="">+ Add Another Depot...</option>
+                    </select>
+                    <button onclick="addDepotFromDropdown()" style="padding:3px 8px; cursor:pointer; font-size:11px; font-weight:bold;">Add</button>
+                    <button onclick="toggleAllRoutes(true)" style="padding:3px 8px; font-size:11px; margin-left:10px;">Select All</button>
+                    <button onclick="toggleAllRoutes(false)" style="padding:3px 8px; font-size:11px;">Deselect All</button>
+                </div>
+            `;
+
+                const addSel = document.getElementById('addDepotSelect');
+                const sortedAll = [...availableDepots].sort((a, b) => a.name.localeCompare(b.name));
+                sortedAll.forEach(d => {
+                    const opt = document.createElement('option');
+                    opt.value = String(d.id);
+                    opt.innerText = d.name;
+                    addSel.appendChild(opt);
+                });
+
+                renderDepotChips();
+
+                document.getElementById('colDepotHead').style.display = 'table-cell';
+
+                // --- 4. Render Table Rows ---
+                const uniqueTerritories = new Set();
+                json.forEach(row => { if (row['TERRITORY ID']) uniqueTerritories.add(row['TERRITORY ID']); });
+
+                const listTbody = document.getElementById('routeList');
+                listTbody.innerHTML = '';
+
+                const allDropdownOptions = [];
+                availableDepots.forEach(d => allDropdownOptions.push({ id: String(d.id), name: d.name }));
+                fileDepotIDs.forEach(did => {
+                    if (!allDropdownOptions.find(x => x.id === did)) {
+                        allDropdownOptions.push({ id: did, name: currentDepotMap[did]?.name || did });
+                    }
+                });
+                const depotOptionsHTML = allDropdownOptions.map(d => `<option value="${d.id}">${d.name}</option>`).join('');
+
+                // Find "Primary" Depot (First alphabetical from File Depots)
+                let primaryDepotId = null;
+                if (fileDepotIDs.size > 0) {
+                    const sortedIDs = Array.from(fileDepotIDs).sort((a, b) => {
+                        const nA = currentDepotMap[a]?.name || a;
+                        const nB = currentDepotMap[b]?.name || b;
+                        return nA.localeCompare(nB);
+                    });
+                    primaryDepotId = sortedIDs[0];
+                }
+
+                Array.from(uniqueTerritories).sort().forEach(tid => {
+                    const tr = document.createElement('tr');
+                    tr.style.borderBottom = '1px solid #eee';
+
+                    const fileDid = territoryDepotMap[tid];
+                    // Use Primary Depot for ALL rows if available (Bulk Assign), otherwise fallback
+                    let initialDepotId = primaryDepotId ? primaryDepotId : (fileDid ? String(fileDid) : (availableDepots[0]?.id || ""));
+
+                    tr.setAttribute('data-depot-id', initialDepotId);
+
+                    const isVisible = activeDepotIds.has(initialDepotId);
+                    tr.style.display = isVisible ? 'table-row' : 'none';
+
+                    tr.innerHTML = `
+                    <td style="padding:5px; text-align:center;">
+                        <input type="checkbox" class="route-checkbox" value="${tid}" checked>
+                    </td>
+                    <td style="padding:5px;">
+                            <select class="depot-row-select" style="width:100%; font-size:11px;" onchange="updateRowDepotAttr(this)">
+                            ${depotOptionsHTML}
+                            </select>
+                    </td>
+                    <td style="padding:5px;">${tid}</td>
+                    <td style="padding:5px;">
+                        <select class="route-type-select" style="width:100%; padding:2px;" onchange="onTypeChange(this)">
+                            <option value="Pre-Sale">Pre-Sale (Soğuk Satış)</option>
+                            <option value="Hot Sale">Hot Sale (Sıcak Satış)</option>
+                            <option value="Pre-Pick">Pre-Pick (Sipariş)</option>
+                        </select>
+                    </td>
+                    <td style="padding:5px;">
+                        <select class="week-pattern-select" style="width:100%; padding:2px;" disabled>
+                            <option value="All">Standard (M-Sat)</option>
+                            <option value="MWF">Mon Start (M, W, F)</option>
+                            <option value="TRS">Tue Start (T, R, U)</option>
+                        </select>
+                    </td>
+                    <td style="padding:5px;">
+                        <select class="strategy-select" style="width:100%; padding:2px;" onchange="onStrategyChange(this)">
+                            <option value="Standard">Standard</option>
+                            <option value="Week Only">Week Only</option>
+                            <option value="Partial">Partial</option>
+                        </select>
+                    </td>
+                    <td style="padding:5px;">
+                        <select class="pres-rate-select" style="width:100%; padding:2px;" disabled>
+                            <option value="0.98">98%</option>
+                            <option value="0.95" selected>95%</option>
+                            <option value="0.90">90%</option>
+                            <option value="0.85">85%</option>
+                        </select>
+                    </td>
+                `;
+
+                    const dSel = tr.querySelector('.depot-row-select');
+                    if (dSel) {
+                        dSel.value = initialDepotId;
+                        if (dSel.value !== initialDepotId) {
+                            const opt = document.createElement('option');
+                            opt.value = initialDepotId;
+                            opt.innerText = currentDepotMap[initialDepotId]?.name || initialDepotId;
+                            dSel.appendChild(opt);
+                            dSel.value = initialDepotId;
+                        }
+                    }
+
+                    listTbody.appendChild(tr);
+                });
+
+                document.getElementById('routeSelectionModal').style.display = 'flex';
+                updateCategory('Snx');
+                document.querySelector('input[name="catProp"][value="Snx"]').checked = true;
+
+                // FORCE UPDATE DROPDOWNS TO SHOW ONLY ACTIVE CHIPS
+                updateAllRowDropdowns();
+            };
+            reader.readAsArrayBuffer(fileInput.files[0]);
+        }
+
+        function renderDepotChips() {
+            const container = document.getElementById('depotChips');
+            container.innerHTML = '';
+
+            const list = [];
+            activeDepotIds.forEach(did => {
+                list.push({ id: did, ...currentDepotMap[did] });
+            });
+            list.sort((a, b) => {
+                if (a.inFile && !b.inFile) return -1;
+                if (!a.inFile && b.inFile) return 1;
+                return (a.name || "").localeCompare(b.name || "");
+            });
+
+            list.forEach(d => {
+                const chip = document.createElement('div');
+                chip.style.cssText = `
+                display: flex; align-items: center; 
+                background-color: ${d.inFile ? '#007bff' : '#17a2b8'}; 
+                color: white; 
+                padding: 4px 12px; 
+                border-radius: 20px; 
+                font-size: 11px;
+                box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+            `;
+
+                // ALWAYS show Remove 'X', even for file depots, as requested.
+                // Removing it will NOT hide the routes (filterRows is disabled).
+                const removeBtn = `
+                <span onclick="removeDepotChip('${d.id}')" style="margin-left:8px; cursor:pointer; font-weight:bold; opacity:0.8;" title="Remove Tag">✕</span>
+                `;
+
+                chip.innerHTML = `<span>${d.name || d.id}</span>${removeBtn}`;
+                container.appendChild(chip);
+            });
+
+            if (activeDepotIds.size === 0) {
+                // Should rarely happen if file has depots
+                container.innerHTML = '<span style="font-size:11px; color:#999; font-style:italic;">No depots active.</span>';
+            }
+
+            // SYNC ROW DROPDOWNS with CHIPS
+            updateAllRowDropdowns();
+        }
+
+        function updateAllRowDropdowns() {
+            // 1. Prepare Base Options from Active Chips
+            const activeOptions = [];
+            activeDepotIds.forEach(did => {
+                const d = currentDepotMap[did] || { name: did };
+                activeOptions.push({ id: did, name: d.name });
+            });
+            activeOptions.sort((a, b) => a.name.localeCompare(b.name));
+
+            const rows = document.querySelectorAll('#routeList tr');
+            rows.forEach(tr => {
+                const sel = tr.querySelector('.depot-row-select');
+                if (!sel) return;
+                const currentVal = sel.value;
+
+                let html = '';
+                // Safety: If current row value is NOT in active tags, we MUST preserve it
+                if (currentVal && !activeDepotIds.has(currentVal)) {
+                    let name = currentVal;
+                    if (currentDepotMap[currentVal]) name = currentDepotMap[currentVal].name;
+                    html += `<option value="${currentVal}">${name}</option>`;
+                    html += `<option disabled>──────────</option>`;
+                }
+
+                activeOptions.forEach(opt => {
+                    if (opt.id === currentVal && !activeDepotIds.has(currentVal)) return;
+                    html += `<option value="${opt.id}" ${opt.id === currentVal ? 'selected' : ''}>${opt.name}</option>`;
+                });
+
+                sel.innerHTML = html;
+                sel.value = currentVal;
+            });
+        }
+
+        function removeDepotChip(did) {
+            activeDepotIds.delete(did);
+
+            // Re-assign orphaned rows to new primary (First alphabetical)
+            if (activeDepotIds.size > 0) {
+                const sortedIDs = Array.from(activeDepotIds).sort((a, b) => {
+                    const nA = currentDepotMap[a]?.name || a;
+                    const nB = currentDepotMap[b]?.name || b;
+                    return nA.localeCompare(nB);
+                });
+                const newPrimary = sortedIDs[0];
+
+                const rows = document.querySelectorAll('#routeList tr');
+                rows.forEach(tr => {
+                    const sel = tr.querySelector('.depot-row-select');
+                    if (sel && sel.value === did) {
+                        sel.value = newPrimary;
+                        tr.setAttribute('data-depot-id', newPrimary);
+                    }
+                });
+            }
+
+            renderDepotChips();
+            // We no longer filter rows. Rows stay visible.
+        }
+
+        function addDepotFromDropdown() {
+            const sel = document.getElementById('addDepotSelect');
+            const val = sel.value;
+            if (val) {
+                if (!currentDepotMap[val]) {
+                    currentDepotMap[val] = { name: sel.options[sel.selectedIndex].text, inFile: false };
+                }
+                activeDepotIds.add(val);
+                renderDepotChips();
+                // filterRows(); // Disabled
+                sel.value = "";
+            }
+        }
+
+        function filterRows() {
+            // DEPRECATED: We do not hide rows anymore.
+            // All rows from file should remain visible.
+            const rows = document.querySelectorAll('#routeList tr');
+            rows.forEach(tr => tr.style.display = 'table-row');
+        }
+
+        function updateRowDepotAttr(sel) {
+            const tr = sel.closest('tr');
+            tr.setAttribute('data-depot-id', sel.value);
+            if (!activeDepotIds.has(sel.value)) {
+                activeDepotIds.add(sel.value);
+                if (!currentDepotMap[sel.value]) {
+                    const optName = sel.options[sel.selectedIndex].text;
+                    currentDepotMap[sel.value] = { name: optName, inFile: false };
+                }
+                renderDepotChips();
+            }
+        }
+    </script>
+</body>
+
+</html>
