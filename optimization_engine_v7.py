@@ -12,10 +12,11 @@ import numpy as np
 import warnings
 import os
 import time
-import optimization_engine_week_only
-import optimization_engine_partial
 import math
 from scipy.spatial.distance import cdist
+from sklearn.cluster import KMeans
+import optimization_engine_week_only
+import optimization_engine_partial
 
 # Suppress warnings
 warnings.filterwarnings('ignore')
@@ -197,7 +198,108 @@ def optimize_territory(territory_id, territory_df, allowed_days=None, depot_coor
                 'ServiceTime': territory_df.at[idx_val, 'ParsedServiceTime']
             })
 
-    # Process 8
+    # --- PHASE 0: SPATIAL PATTERN ZONING (RECURSIVE) - V9/V8 FEATURE ADDED TO V7+ ---
+    # Trigger: If we have Freq 8 orders AND enough days to form couples (>=4)
+    # This is the KEY V9 feature that creates spatial zones for Freq 8 patterns (MR, TF, WS)
+    
+    mask_8 = territory_df['FREKANS'] == 8
+    count_8 = mask_8.sum()
+    
+    if count_8 >= 2 and num_bins >= 4:
+        # User Requirement: Strict Pattern Zoning (e.g. Mon-Thu Zone vs Tue-Fri Zone)
+        # Strategy:
+        # 1. Cluster Freq 8 points into N groups (where N = num_bins / 2)
+        # 2. Assign Day Pairs to clusters
+        # 3. Partition *ALL* other points (Freq 1, 2, 4) to the nearest spatial cluster
+        # 4. Recurse for each cluster with restricted days
+        
+        print(f"DEBUG: Phase 0 Pattern Zoning triggered for T-{territory_id} (n={N}, 8s={count_8})")
+        
+        n_clusters = num_bins // 2
+        if n_clusters < 1: n_clusters = 1
+        
+        # Get Anchor Points (Freq 8)
+        anchors = territory_df[mask_8][['LATITUDE', 'LONGITUDE']].values
+        if len(anchors) < n_clusters:
+            # Not enough anchors to define structure. Fallback to normal.
+            print("DEBUG: Not enough anchors for zoning. Fallback to standard sweep.")
+        else:
+            kmeans = KMeans(n_clusters=n_clusters, random_state=42, n_init=10)
+            kmeans.fit(anchors)
+            labels = kmeans.labels_
+            centroids = kmeans.cluster_centers_
+            
+            # Split allowed_days into pairs/groups
+            # Example: [M, T, W, R, F, S] -> [[M,R], [T,F], [W,S]]
+            day_groups = [[] for _ in range(n_clusters)]
+            for i in range(num_bins):
+                group_idx = i % n_clusters
+                day_groups[group_idx].append(allowed_days[i])
+                
+            # Partition ALL points (Balanced) using V9-style preference sorting
+            all_coords = territory_df[['LATITUDE', 'LONGITUDE']].values
+            N_all = len(all_coords)
+            
+            dists = cdist(all_coords, centroids, metric='euclidean')
+            max_cap = int(math.ceil(N_all / n_clusters * 1.15)) # Allow 15% slack
+            
+            # Get 1st and 2nd closest distances for preference calculation
+            sorted_indices = np.argsort(dists, axis=1)
+            best_bins = sorted_indices[:, 0]
+            second_bins = sorted_indices[:, 1]
+            
+            dist_1 = dists[np.arange(N_all), best_bins]
+            dist_2 = dists[np.arange(N_all), second_bins]
+            delta = dist_2 - dist_1 # Higher delta = Stronger preference for 1st
+            
+            # Priority: Points with High Delta get served first
+            priority_order = np.argsort(delta)[::-1] # Descending
+            
+            active_labels = np.full(N_all, -1)
+            cluster_counts = np.zeros(n_clusters, dtype=int)
+            unassigned_mask = np.ones(N_all, dtype=bool)
+            
+            # Pass 1: Assign to First Choice if capacity allows
+            for idx in priority_order:
+                bin_idx = best_bins[idx]
+                if cluster_counts[bin_idx] < max_cap:
+                    active_labels[idx] = bin_idx
+                    cluster_counts[bin_idx] += 1
+                    unassigned_mask[idx] = False
+            
+            # Pass 2: Overflow - assign to next best valid bin
+            remaining_indices = np.where(unassigned_mask)[0]
+            for idx in remaining_indices:
+                my_bins_sorted = sorted_indices[idx]
+                for b in my_bins_sorted:
+                    if cluster_counts[b] < max_cap:
+                        active_labels[idx] = b
+                        cluster_counts[b] += 1
+                        unassigned_mask[idx] = False
+                        break
+                        
+            all_labels = active_labels
+            
+            # Recurse for each zone
+            sub_results = []
+            
+            for c_id in range(n_clusters):
+                mask_c = (all_labels == c_id)
+                sub_df = territory_df[mask_c].copy()
+                sub_days = day_groups[c_id]
+                
+                if len(sub_df) > 0:
+                     print(f"DEBUG: Recursing Zone {c_id} (Days: {sub_days}, N={len(sub_df)})")
+                     # RECURSIVE CALL
+                     res = optimize_territory(f"{territory_id}_Z{c_id}", sub_df, allowed_days=sub_days, depot_coords=depot_coords)
+                     sub_results.append(res)
+            
+            if len(sub_results) > 0:
+                final_res = pd.concat(sub_results, ignore_index=True)
+                # Append High Freq global results (12, 16) processed before recursion
+                return pd.concat([pd.DataFrame(high_freq_results), final_res], ignore_index=True)
+
+    # Process 8 (Fallback - if Pattern Zoning didn't trigger or not enough anchors)
     idx_8 = territory_df[territory_df['FREKANS'] == 8].index
     # Balance counters
     c_8_a = 0 # MR (0, 3)
@@ -280,11 +382,13 @@ def optimize_territory(territory_id, territory_df, allowed_days=None, depot_coor
     # 3. Sort by Angle
     sorted_order = np.argsort(angles)
     
-    # 4. Sweep and Bin
+    # 4. Sweep and Bin - ENHANCED WITH V9 BALANCED ASSIGNMENT
     total_low_freq = np.sum(frequencies)
     total_high_freq = np.sum(bin_loads)
     target_load = (total_low_freq + total_high_freq) / float(num_bins)
     
+    # V9-STYLE CAPACITY CONSTRAINED ASSIGNMENT
+    # Instead of simple sweep, use preference-based balancing
     day_bins = {i: [] for i in range(num_bins)}
     
     # SORT BINS BY PRE-ASSIGNED LOAD (Ascending)
@@ -293,17 +397,97 @@ def optimize_territory(territory_id, territory_df, allowed_days=None, depot_coor
     current_day = bin_sequence[seq_ptr]
     current_load = bin_loads[current_day]
     
+    # Enhanced: Track capacity with tolerance band (like V9)
+    max_cap_load = target_load * 1.15  # 15% tolerance
+    
     for idx_ptr in sorted_order:
         freq = frequencies[idx_ptr]
         
-        # Check if current bin is full
-        if seq_ptr < (num_bins - 1) and current_load + (freq / 2) > target_load:
+        # Check if current bin is full (with tolerance)
+        if seq_ptr < (num_bins - 1) and current_load + freq > max_cap_load:
             seq_ptr += 1
             current_day = bin_sequence[seq_ptr]
             current_load = bin_loads[current_day]
             
         day_bins[current_day].append(idx_ptr)
         current_load += freq
+
+    # --- PHASE 1.5: CENTROID REFINEMENT (V9 SMART SWAP - ADDED FOR V7+) ---
+    # Goal: Smooth boundaries and minimize global distance to centroids
+    print(f"DEBUG: Starting Centroid Refinement (V9-style) for Territory {territory_id}")
+    
+    MAX_ITERS = 50
+    REFINEMENT_TOLERANCE = 1.10
+    
+    refinement_points = points.copy()
+    refinement_points[:, 1] *= 0.75  # Re-apply scaling
+    
+    for iteration in range(MAX_ITERS):
+        moves_count = 0
+        
+        # 1. Calc Centroids
+        centroids = {}
+        bin_current_loads = {}
+        
+        for b_id in range(num_bins):
+            idxs = day_bins[b_id]
+            if not idxs:
+                centroids[b_id] = np.array([depot_coords[0], depot_coords[1] * 0.75])
+                bin_current_loads[b_id] = 0
+                continue
+                
+            load = sum(frequencies[i] for i in idxs)
+            bin_current_loads[b_id] = load + bin_loads[b_id]
+            
+            subset_p = refinement_points[idxs]
+            centroids[b_id] = np.mean(subset_p, axis=0)
+        
+        # 2. Iterate Points to find better bins
+        all_assigned_indices = []
+        for b_id in range(num_bins):
+            all_assigned_indices.extend([(idx, b_id) for idx in day_bins[b_id]])
+        
+        np.random.shuffle(all_assigned_indices)
+        
+        for p_idx, current_bin in all_assigned_indices:
+            p_coords = refinement_points[p_idx]
+            
+            best_bin = current_bin
+            min_dist = np.linalg.norm(p_coords - centroids[current_bin])
+            
+            p_load = frequencies[p_idx]
+            current_load = bin_current_loads[current_bin]
+            
+            for candidate_bin in range(num_bins):
+                if candidate_bin == current_bin:
+                    continue
+                
+                dist = np.linalg.norm(p_coords - centroids[candidate_bin])
+                
+                # Check if significantly better (10% closer)
+                if dist < min_dist * 0.90:
+                    cand_load = bin_current_loads[candidate_bin]
+                    
+                    # Strict Band Check (±10%)
+                    if (cand_load + p_load <= target_load * REFINEMENT_TOLERANCE) and \
+                       (current_load - p_load >= target_load * (2 - REFINEMENT_TOLERANCE)):
+                        
+                        min_dist = dist
+                        best_bin = candidate_bin
+            
+            # Execute Move if better found
+            if best_bin != current_bin:
+                day_bins[current_bin].remove(p_idx)
+                day_bins[best_bin].append(p_idx)
+                
+                bin_current_loads[current_bin] -= frequencies[p_idx]
+                bin_current_loads[best_bin] += frequencies[p_idx]
+                moves_count += 1
+        
+        if moves_count == 0:
+            break
+    
+    print(f"DEBUG: Refinement converged in {iteration+1} iterations")
 
     # --- PHASE 1.5: DAY RE-MAPPING (OVERLAP/HABIT PRESERVATION) ---
     cid_to_day_label = {i: allowed_days[i] for i in range(num_bins)}

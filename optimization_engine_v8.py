@@ -400,6 +400,9 @@ def optimize_territory(territory_id, territory_df, allowed_days=None, depot_coor
     current_day = bin_sequence[seq_ptr]
     current_load = bin_loads[current_day]
     
+    # Enhanced: Add tolerance band for better balancing (V9-style)
+    max_cap_load = target_load * 1.15  # 15% tolerance
+    
     # Loop until all assigned
     while unassigned:
         if current_idx not in unassigned:
@@ -415,8 +418,8 @@ def optimize_territory(territory_id, territory_df, allowed_days=None, depot_coor
         if not unassigned:
             break
 
-        # Check Day Capacity
-        if seq_ptr < (num_bins - 1) and current_load >= target_load:
+        # Check Day Capacity (with tolerance)
+        if seq_ptr < (num_bins - 1) and current_load >= max_cap_load:
             seq_ptr += 1
             current_day = bin_sequence[seq_ptr]
             current_load = bin_loads[current_day]
@@ -443,6 +446,83 @@ def optimize_territory(territory_id, territory_df, allowed_days=None, depot_coor
         
         next_idx = np.argmin(temp_dists)
         current_idx = next_idx
+
+    # --- PHASE 1.5: CENTROID REFINEMENT (V9 SMART SWAP - ADDED FOR V8+) ---
+    # Goal: Smooth boundaries and minimize global distance to centroids
+    print(f"DEBUG: Starting Centroid Refinement (V9-style) for Territory {territory_id}")
+    
+    MAX_ITERS = 50
+    REFINEMENT_TOLERANCE = 1.10
+    
+    refinement_points = points.copy()
+    refinement_points[:, 1] *= 0.75  # Re-apply scaling
+    
+    for iteration in range(MAX_ITERS):
+        moves_count = 0
+        
+        # 1. Calc Centroids
+        centroids = {}
+        bin_current_loads = {}
+        
+        for b_id in range(num_bins):
+            idxs = day_bins[b_id]
+            if not idxs:
+                centroids[b_id] = np.array([depot_coords[0], depot_coords[1] * 0.75])
+                bin_current_loads[b_id] = 0
+                continue
+                
+            load = sum(frequencies[i] for i in idxs)
+            bin_current_loads[b_id] = load + bin_loads[b_id]
+            
+            subset_p = refinement_points[idxs]
+            centroids[b_id] = np.mean(subset_p, axis=0)
+        
+        # 2. Iterate Points to find better bins
+        all_assigned_indices = []
+        for b_id in range(num_bins):
+            all_assigned_indices.extend([(idx, b_id) for idx in day_bins[b_id]])
+        
+        np.random.shuffle(all_assigned_indices)
+        
+        for p_idx, current_bin in all_assigned_indices:
+            p_coords = refinement_points[p_idx]
+            
+            best_bin = current_bin
+            min_dist = np.linalg.norm(p_coords - centroids[current_bin])
+            
+            p_load = frequencies[p_idx]
+            current_load = bin_current_loads[current_bin]
+            
+            for candidate_bin in range(num_bins):
+                if candidate_bin == current_bin:
+                    continue
+                
+                dist = np.linalg.norm(p_coords - centroids[candidate_bin])
+                
+                # Check if significantly better (10% closer)
+                if dist < min_dist * 0.90:
+                    cand_load = bin_current_loads[candidate_bin]
+                    
+                    # Strict Band Check (±10%)
+                    if (cand_load + p_load <= target_load * REFINEMENT_TOLERANCE) and \
+                       (current_load - p_load >= target_load * (2 - REFINEMENT_TOLERANCE)):
+                        
+                        min_dist = dist
+                        best_bin = candidate_bin
+            
+            # Execute Move if better found
+            if best_bin != current_bin:
+                day_bins[current_bin].remove(p_idx)
+                day_bins[best_bin].append(p_idx)
+                
+                bin_current_loads[current_bin] -= frequencies[p_idx]
+                bin_current_loads[best_bin] += frequencies[p_idx]
+                moves_count += 1
+        
+        if moves_count == 0:
+            break
+    
+    print(f"DEBUG: Refinement converged in {iteration+1} iterations")
 
     # --- PHASE 1.5: DAY RE-MAPPING (OVERLAP/HABIT PRESERVATION) ---
     cid_to_day_label = {i: allowed_days[i] for i in range(num_bins)}
